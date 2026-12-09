@@ -244,20 +244,20 @@ mvn test                                        # tout
 mvn -pl services/recommendation-service test    # un module
 ```
 
-Couverture actuelle des tests unitaires :
+Couverture actuelle des tests unitaires (**99 tests**, tous verts) :
 
 | Module | Tests |
 |---|---|
 | `common-domain` | 34 |
-| `auth-service` | 1 |
+| `auth-service` | 4 |
 | `parcel-service` | 3 |
 | `weather-service` | 5 |
 | `forecast-service` | 3 |
 | `sensor-service` | 7 |
 | `recommendation-service` | 22 |
-| `alert-service` | 4 |
+| `alert-service` | 8 |
 | `monitoring-service` | 6 |
-| `report-service` | 3 |
+| `report-service` | 7 |
 
 ---
 

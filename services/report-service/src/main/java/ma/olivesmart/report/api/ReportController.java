@@ -28,8 +28,6 @@ public class ReportController {
     /** Fenetre maximale acceptee pour une requete, en jours. */
     static final long MAX_RANGE_DAYS = 366L;
 
-    private static final long MAX_RANGE_DAYS = 366L;
-
     private final ReportService reportService;
 
     public ReportController(ReportService reportService) {

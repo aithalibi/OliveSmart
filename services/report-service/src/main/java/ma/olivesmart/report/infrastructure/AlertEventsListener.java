@@ -1,4 +1,4 @@
-﻿package ma.olivesmart.report.infrastructure;
+package ma.olivesmart.report.infrastructure;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import ma.olivesmart.report.domain.AlertLogEntry;

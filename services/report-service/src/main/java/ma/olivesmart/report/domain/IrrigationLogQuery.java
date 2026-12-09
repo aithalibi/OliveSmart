@@ -1,4 +1,4 @@
-﻿package ma.olivesmart.report.domain;
+package ma.olivesmart.report.domain;
 
 import java.time.Instant;
 import java.util.List;
