@@ -1,0 +1,93 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  data:
+    redis:
+      host: localhost
+      port: 6379
+  cloud:
+    gateway:
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowed-origin-patterns: "*"
+            allowed-methods: "*"
+            allowed-headers: "*"
+      httpclient:
+        connect-timeout: 3000
+        response-timeout: 20s
+      routes:
+        - id: auth-service
+          uri: lb://auth-service
+          predicates:
+            - Path=/api/v1/auth/**
+        - id: parcel-service
+          uri: lb://parcel-service
+          predicates:
+            - Path=/api/v1/parcels/**,/api/v1/plots/**
+        - id: weather-service
+          uri: lb://weather-service
+          predicates:
+            - Path=/api/v1/weather/**
+        - id: forecast-service
+          uri: lb://forecast-service
+          predicates:
+            - Path=/api/v1/forecasts/**
+        - id: sensor-service
+          uri: lb://sensor-service
+          predicates:
+            - Path=/api/v1/sensors/**,/api/v1/readings/**
+        - id: recommendation-service
+          uri: lb://recommendation-service
+          predicates:
+            - Path=/api/v1/recommendations/**
+        - id: alert-service
+          uri: lb://alert-service
+          predicates:
+            - Path=/api/v1/alerts/**
+        - id: monitoring-service
+          uri: lb://monitoring-service
+          predicates:
+            - Path=/api/v1/monitoring/**
+        - id: report-service
+          uri: lb://report-service
+          predicates:
+            - Path=/api/v1/reports/**
+
+olivesmart:
+  gateway:
+    jwks-uri: http://localhost:8082/api/v1/auth/.well-known/jwks.json
+    public-paths:
+      - /api/v1/auth/login
+      - /api/v1/auth/register
+      - /api/v1/auth/refresh
+      - /api/v1/auth/.well-known/**
+      - /actuator/**
+      - /v3/api-docs/**
+      - /swagger-ui/**
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
+  instance:
+    prefer-ip-address: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+logging:
+  pattern:
+    console: "%d{HH:mm:ss.SSS} %-5level [%X{requestId:-}] %logger{36} - %msg%n"
