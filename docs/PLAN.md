@@ -1,5 +1,22 @@
 # OliveSmart Maroc — Plan d'implémentation des 9 microservices
 
+> ⚠️ **Document de planification historique.** Les noms de services, ports et bases ont évolué
+> pendant l'implémentation. **La référence à jour est [README.md](../README.md)** et
+> [infrastructure/docker/docker-compose.yml](../infrastructure/docker/docker-compose.yml).
+>
+> Écarts principaux à connaître en lisant ce qui suit :
+>
+> | Dans ce document | Réalité livrée |
+> |---|---|
+> | `parcel-service` | `farm-service` (port 8083, base `farmdb`) |
+> | `recommendation-service` | `irrigation-service` (port 8089, base `irrigdb`) |
+> | — | `prediction-service` (8094), `analytics-service` (8095), `notification-service` (8096) |
+> | `parceldb`, `recodb` | `farmdb`, `irrigdb` |
+> | `DOSE_MAX = 25 mm` | dose plafonnée à `9 mm/j`, soit `[0 ; 9·H] mm` pour un horizon `H` |
+>
+> La règle d'or n°1 reste valable : chaque service possède sa base et n'accède aux données
+> des autres que par appel HTTP.
+
 > **Objectif** : coder la plateforme décrite dans `Reponses_Taches_Sprints_1_et_2.pdf`,
 > dont le moteur scientifique est `OLV3_NOTEBOOK_UNIQUE_v2_remarques_corrige.ipynb`.
 >
@@ -20,7 +37,7 @@
 3. **Le domaine est du Java pur.** Aucune annotation Spring dans `domain/`. Vérifié par ArchUnit.
 4. **Chaque endpoint a son test de contrat** (`@WebMvcTest` + `MockMvc`).
 5. **Les seuils agronomiques sont des invariants du domaine, pas des constantes éparpillées** :
-   `TAW ∈ [65,110]`, `RAW = 0.5 × TAW`, `DOSE_MAX = 25 mm`, plafond système `9 mm/j`, sonde périmée > 3 j.
+   `TAW ∈ [65,110]`, `RAW = 0.5 × TAW`, dose plafonnée à `9 mm/j`, sonde périmée > 3 j.
 
 ---
 

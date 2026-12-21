@@ -1,4 +1,4 @@
-- Battements de coeur des services et des instances du parc.
+-- Battements de coeur des services et des instances du parc.
 CREATE TABLE service_heartbeat (
     id           BIGSERIAL    PRIMARY KEY,
     service_name VARCHAR(60)  NOT NULL,

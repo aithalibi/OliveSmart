@@ -1,0 +1,24 @@
+# Surcharge commune a toutes les applications demarrees dans Docker Compose.
+#
+# En local, chaque application pointe vers `localhost`. Sous Docker, les hotes
+# doivent designer les noms de services du reseau compose. Ce fichier est active
+# par SPRING_PROFILES_ACTIVE=docker (deja positionne dans les Dockerfiles) et
+# toutes ses valeurs restent surchargeables par variable d'environnement.
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://discovery-server:8761/eureka/}
+  instance:
+    prefer-ip-address: false
+
+spring:
+  rabbitmq:
+    host: ${RABBITMQ_HOST:rabbitmq}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:olive}
+    password: ${RABBITMQ_PASSWORD:olive_dev_pwd}
+  data:
+    redis:
+      host: ${REDIS_HOST:redis}
+      port: ${REDIS_PORT:6379}

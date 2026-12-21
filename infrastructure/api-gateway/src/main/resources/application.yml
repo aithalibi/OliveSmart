@@ -26,10 +26,10 @@ spring:
           uri: lb://auth-service
           predicates:
             - Path=/api/v1/auth/**
-        - id: parcel-service
-          uri: lb://parcel-service
+        - id: farm-service
+          uri: lb://farm-service
           predicates:
-            - Path=/api/v1/parcels/**,/api/v1/plots/**
+            - Path=/api/v1/farms/**,/api/v1/parcels/**
         - id: weather-service
           uri: lb://weather-service
           predicates:
@@ -42,10 +42,22 @@ spring:
           uri: lb://sensor-service
           predicates:
             - Path=/api/v1/sensors/**,/api/v1/readings/**
-        - id: recommendation-service
-          uri: lb://recommendation-service
+        - id: irrigation-service
+          uri: lb://irrigation-service
           predicates:
-            - Path=/api/v1/recommendations/**
+            - Path=/api/v1/irrigation/**
+        - id: prediction-service
+          uri: lb://prediction-service
+          predicates:
+            - Path=/api/v1/predictions/**,/api/v1/models/**,/api/v1/calibrations/**
+        - id: analytics-service
+          uri: lb://analytics-service
+          predicates:
+            - Path=/api/v1/analytics/**
+        - id: notification-service
+          uri: lb://notification-service
+          predicates:
+            - Path=/api/v1/notifications/**
         - id: alert-service
           uri: lb://alert-service
           predicates:

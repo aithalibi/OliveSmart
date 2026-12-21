@@ -26,7 +26,7 @@ class JwtIssuerTest {
 
     private static UserAccount user() {
         return new UserAccount(UUID.randomUUID(), "agronome@olivesmart.ma", "hash", "A. Agronome",
-                EnumSet.of(Role.AGRONOMIST, Role.FARMER));
+                EnumSet.of(Role.AGRONOME, Role.EXPLOITANT));
     }
 
     @Test
@@ -44,7 +44,7 @@ class JwtIssuerTest {
         assertThat(claims.getSubject()).isEqualTo(user.getId().toString());
         assertThat(claims.getIssuer()).isEqualTo("olivesmart-auth");
         assertThat(claims.get("email", String.class)).isEqualTo("agronome@olivesmart.ma");
-        assertThat(claims.get("roles", List.class)).containsExactly("ROLE_AGRONOMIST", "ROLE_FARMER");
+        assertThat(claims.get("roles", List.class)).containsExactly("ROLE_AGRONOME", "ROLE_EXPLOITANT");
         assertThat(claims.get("typ", String.class)).isEqualTo("access");
     }
 

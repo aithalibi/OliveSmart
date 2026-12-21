@@ -1,0 +1,107 @@
+{
+  "version": "olv3-step1-42",
+  "seed": 42,
+  "horizonDays": 7,
+  "horizons": [
+    3,
+    7,
+    14
+  ],
+  "efficiency": 0.9,
+  "targetDeficitMm": 20.0,
+  "maxDoseMm": 25.0,
+  "weatherSource": "NASA POWER (reel)",
+  "trainedOn": "20041001 -> 20241231",
+  "trainEnd": "2018-12-31",
+  "validationEnd": "2021-12-31",
+  "hyperparameters": {},
+  "conformal": {
+    "level": 0.9,
+    "method": "conformal_rolling_asymmetric",
+    "qLowMm": -2.868035640202717,
+    "qHighMm": 9.783108595612319,
+    "qSafetyMm": 8.638375830606705
+  },
+  "features": {
+    "hybrid": [
+      "doy_sin",
+      "doy_cos",
+      "tmean",
+      "tmax",
+      "tmin",
+      "rh",
+      "u2",
+      "rs",
+      "p",
+      "et0",
+      "et0_m3",
+      "et0_m7",
+      "et0_m14",
+      "p_s3",
+      "p_s7",
+      "p_s14",
+      "p_s30",
+      "tmax_m7",
+      "dry_days",
+      "fc_et0_sum",
+      "fc_p_sum",
+      "fc_et0_s3",
+      "fc_p_s3",
+      "fc_etc_std_sum",
+      "probe_dr",
+      "probe_age",
+      "et0_om_lag5",
+      "sm07_lag5",
+      "sm728_lag5",
+      "fao_dr",
+      "fao_H",
+      "fao_probe_H"
+    ],
+    "ml": [
+      "doy_sin",
+      "doy_cos",
+      "tmean",
+      "tmax",
+      "tmin",
+      "rh",
+      "u2",
+      "rs",
+      "p",
+      "et0",
+      "et0_m3",
+      "et0_m7",
+      "et0_m14",
+      "p_s3",
+      "p_s7",
+      "p_s14",
+      "p_s30",
+      "tmax_m7",
+      "dry_days",
+      "fc_et0_sum",
+      "fc_p_sum",
+      "fc_et0_s3",
+      "fc_p_s3",
+      "fc_etc_std_sum",
+      "probe_dr",
+      "probe_age",
+      "et0_om_lag5",
+      "sm07_lag5",
+      "sm728_lag5"
+    ]
+  },
+  "models": {
+    "hybrid": {
+      "kind": "fao56_residual_boosting",
+      "family": "HYBRID"
+    },
+    "boosting": {
+      "kind": "gradient_boosting",
+      "family": "GBM"
+    },
+    "randomForest": {
+      "kind": "random_forest",
+      "family": "RF"
+    }
+  },
+  "metrics": {}
+}

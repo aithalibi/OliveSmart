@@ -90,4 +90,48 @@ public final class Events {
 
     public record UserRegistered(UUID userId, String email, List<String> roles) {
     }
+
+    // --- catalogue cible (diagrammes sprint 2) -----------------------------
+
+    /** Parcelle creee, modifiee, archivee ou profil agronomique mis a jour. */
+    public record FarmParcelChanged(UUID parcelId, UUID farmId, String changeType,
+                                    Double latitude, Double longitude, Integer altitudeM,
+                                    Double tawMm, Double kc) {
+    }
+
+    /** Recommandation calculee, quel que soit son statut de sortie. */
+    public record IrrigationRecommendationGenerated(UUID parcelId, UUID recommendationId,
+                                                    String status, double doseMm, String modelCode,
+                                                    String modelVersion, String computationMode) {
+    }
+
+    /** Decision de l'agronome sur une recommandation en attente. */
+    public record IrrigationRecommendationDecided(UUID parcelId, UUID recommendationId,
+                                                  UUID agronomistId, String decision,
+                                                  Double validatedDoseMm, String comment) {
+    }
+
+    /** Irrigation reellement appliquee par l'exploitant. */
+    public record IrrigationApplied(UUID parcelId, UUID recommendationId, Instant startedAt,
+                                    int durationMin, double flowM3h, double volumeM3, double mmEquivalent) {
+    }
+
+    /** Qualite du modele degradee sur la fenetre glissante. */
+    public record QualityDegraded(UUID parcelId, String modelCode, String modelVersion,
+                                  String metric, double value, double threshold, int sampleSize) {
+    }
+
+    /** Recalibration demandee au service de prediction. */
+    public record RecalibrationRequested(String modelCode, String modelVersion, String reason,
+                                         int windowDays) {
+    }
+
+    /** Recommandation prete a etre validee par un agronome. */
+    public record RecommendationAwaitingValidation(UUID parcelId, UUID recommendationId,
+                                                   UUID agronomistId, double doseMm) {
+    }
+
+    /** Sonde sans mesure recente : recommandation bloquee. */
+    public record ProbeStale(UUID parcelId, UUID sensorId, long ageDays) {
+    }
 }

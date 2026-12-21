@@ -12,8 +12,19 @@ public final class IrrigationConstants {
     /** Dose minimale en dessous de laquelle aucune irrigation n'est prescrite. */
     public static final double MIN_DOSE_MM = 2.0;
 
-    /** Dose maximale appliquee en une passe par le simulateur de reference. */
-    public static final double DOSE_MAX_MM = 25.0;
+    /**
+     * Plafond agronomique d'une recommandation, exprime en multiples du debit
+     * systeme et de l'horizon : {@code 9 mm/j x horizon}.
+     *
+     * @param horizonDays horizon retenu (3, 7 ou 14 jours)
+     * @return dose maximale autorisee en millimetres
+     */
+    public static double doseCapMm(int horizonDays) {
+        return MAX_MM_PER_DAY * horizonDays;
+    }
+
+    /** Seuil de declenchement D* du bilan hydrique (mm). */
+    public static final double D_STAR_MM = 20.0;
 
     /** Efficience d'application du systeme d'irrigation. */
     public static final double APPLICATION_EFFICIENCY = 0.9;

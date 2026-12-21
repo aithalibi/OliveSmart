@@ -1,0 +1,374 @@
+package ma.olivesmart.irrigation.application;
+
+import ma.olivesmart.common.domain.exception.DomainException;
+import ma.olivesmart.common.domain.irrigation.CodeRegleSecurite;
+import ma.olivesmart.common.domain.irrigation.DecisionHumaine;
+import ma.olivesmart.common.domain.irrigation.IrrigationConstants;
+import ma.olivesmart.common.domain.irrigation.ModeCalcul;
+import ma.olivesmart.common.domain.irrigation.ResultatRegle;
+import ma.olivesmart.common.domain.irrigation.StatutRecommandation;
+import ma.olivesmart.common.web.security.CurrentUser;
+import ma.olivesmart.irrigation.api.IrrigationDtos.ApplicationRequest;
+import ma.olivesmart.irrigation.api.IrrigationDtos.ApplicationView;
+import ma.olivesmart.irrigation.api.IrrigationDtos.DecisionRequest;
+import ma.olivesmart.irrigation.api.IrrigationDtos.RecommendationRequest;
+import ma.olivesmart.irrigation.api.IrrigationDtos.RecommendationTraceView;
+import ma.olivesmart.irrigation.api.IrrigationDtos.RecommendationView;
+import ma.olivesmart.irrigation.api.IrrigationDtos.SafetyParameterUpdate;
+import ma.olivesmart.irrigation.api.IrrigationDtos.SafetyParameterView;
+import ma.olivesmart.irrigation.api.IrrigationDtos.WaterBalanceView;
+import ma.olivesmart.irrigation.application.predictor.Predictor;
+import ma.olivesmart.irrigation.domain.BilanHydrique;
+import ma.olivesmart.irrigation.domain.DoseComputation;
+import ma.olivesmart.irrigation.domain.IrrigationAppliqueeEntity;
+import ma.olivesmart.irrigation.domain.ParcelSignals;
+import ma.olivesmart.irrigation.domain.ParametreSecurite;
+import ma.olivesmart.irrigation.domain.Recommandation;
+import ma.olivesmart.irrigation.infrastructure.IrrigationAppliqueeRepository;
+import ma.olivesmart.irrigation.infrastructure.ParcelContext;
+import ma.olivesmart.irrigation.infrastructure.ParcelPort;
+import ma.olivesmart.irrigation.infrastructure.ParcelSnapshot;
+import ma.olivesmart.irrigation.infrastructure.ParametreSecuriteRepository;
+import ma.olivesmart.irrigation.infrastructure.ProbeSnapshot;
+import ma.olivesmart.irrigation.infrastructure.RecommandationRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Orchestration du cycle de vie des recommandations d'irrigation.
+ *
+ * <p>Enchainement nominal (BPMN 2) : collecte des signaux, controle de fraicheur
+ * de la sonde, bilan hydrique, prediction, plafonnement, persistance puis
+ * notification de l'agronome. Une sonde perimee au-dela de
+ * {@link IrrigationConstants#PROBE_MAX_AGE_DAYS} jours bloque la recommandation
+ * au lieu de la degrader.</p>
+ */
+@Service
+@Transactional
+public class IrrigationService {
+
+    private final SignalCollector signalCollector;
+    private final DoseCalculator doseCalculator;
+    private final RecommandationRepository recommendations;
+    private final IrrigationAppliqueeRepository applications;
+    private final ParametreSecuriteRepository parameters;
+    private final IrrigationEventPublisher publisher;
+    private final ParcelPort parcelPort;
+    private final List<Predictor> predictors;
+
+    public IrrigationService(SignalCollector signalCollector, DoseCalculator doseCalculator,
+                             RecommandationRepository recommendations,
+                             IrrigationAppliqueeRepository applications,
+                             ParametreSecuriteRepository parameters,
+                             IrrigationEventPublisher publisher, ParcelPort parcelPort,
+                             List<Predictor> predictors) {
+        this.signalCollector = signalCollector;
+        this.doseCalculator = doseCalculator;
+        this.recommendations = recommendations;
+        this.applications = applications;
+        this.parameters = parameters;
+        this.publisher = publisher;
+        this.parcelPort = parcelPort;
+        this.predictors = List.copyOf(predictors);
+    }
+
+    /**
+     * Emet une recommandation de dose pour une parcelle.
+     *
+     * @param request       parcelle et horizon demande
+     * @param correlationId identifiant de correlation de la requete
+     * @return recommandation persistee
+     */
+    public RecommendationView recommend(RecommendationRequest request, String correlationId) {
+        UUID parcelId = request.parcelId();
+        int horizon = request.horizonDays() == null
+                ? IrrigationConstants.DEFAULT_HORIZON : request.horizonDays();
+        if (!IrrigationConstants.isSupportedHorizon(horizon)) {
+            throw new DomainException("RECOMMANDATION_HORIZON_INVALIDE",
+                    "horizonDays doit valoir 3, 7 ou 14.");
+        }
+        ensureParcelExists(parcelId);
+
+        Instant now = Instant.now();
+        ParcelSignals signals = signalCollector.collect(parcelId, horizon, now);
+        Predictor predictor = selectPredictor(horizon);
+        DoseComputation computation = doseCalculator.compute(signals, predictor);
+
+        List<String> appliedRules = new ArrayList<>(computation.flags());
+        ModeCalcul modeCalcul = signals.isDegraded() ? ModeCalcul.DEGRADE_FAO_SONDE : ModeCalcul.NOMINAL;
+        Recommandation recommandation = new Recommandation(UUID.randomUUID(), parcelId, horizon,
+                computation.rawDoseMm(), computation.doseMm(), computation.intervalLow(),
+                computation.intervalHigh(), predictor.code(), predictor.version(), modeCalcul,
+                !signals.isDegraded(), inputTrace(signals, computation), appliedRules);
+
+        int probeMaxAge = parameterValue(CodeRegleSecurite.SONDE_PERIMEE, horizon,
+                IrrigationConstants.PROBE_MAX_AGE_DAYS);
+        boolean probeBlocking = signals.sensorStale() || probeAgeDays(signals) > probeMaxAge;
+        recommandation.addDecision(CodeRegleSecurite.SONDE_PERIMEE.name(),
+                probeBlocking ? ResultatRegle.BLOQUANTE.name() : ResultatRegle.PASSEE.name(),
+                "age de la sonde : " + probeAgeDays(signals) + " jour(s), seuil " + probeMaxAge);
+
+        double cap = parameterValue(CodeRegleSecurite.PLAFOND_DOSE, horizon,
+                IrrigationConstants.MAX_MM_PER_DAY) * horizon;
+        boolean capped = computation.rawDoseMm() > cap;
+        recommandation.addDecision(CodeRegleSecurite.PLAFOND_DOSE.name(),
+                capped ? ResultatRegle.AJUSTEE.name() : ResultatRegle.PASSEE.name(),
+                "dose brute " + computation.rawDoseMm() + " mm, plafond " + cap + " mm");
+
+        boolean needsValidation = true;
+        recommandation.addDecision(CodeRegleSecurite.VALIDATION_HUMAINE.name(),
+                needsValidation ? ResultatRegle.AJUSTEE.name() : ResultatRegle.PASSEE.name(),
+                "une recommandation reste en attente jusqu'a la decision d'un agronome");
+
+        if (probeBlocking) {
+            recommandation.bloquer("Sonde perimee : age superieur a " + probeMaxAge + " jour(s)");
+        }
+        Recommandation saved = recommendations.save(recommandation);
+
+        publisher.recommendationGenerated(saved, correlationId);
+        if (saved.getStatut() == StatutRecommandation.BLOQUEE) {
+            publisher.probeStale(parcelId, null, probeAgeDays(signals), correlationId);
+        } else {
+            publisher.recommendationAwaitingValidation(saved, agronomistId(parcelId), correlationId);
+        }
+        return RecommendationView.of(saved);
+    }
+
+    /**
+     * Historique des recommandations, filtrable par parcelle et par statut.
+     *
+     * @param parcelId parcelle demandee, facultative
+     * @param status   statut demande, facultatif
+     * @return recommandations du plus recent au plus ancien
+     */
+    @Transactional(readOnly = true)
+    public List<RecommendationView> list(UUID parcelId, StatutRecommandation status) {
+        List<Recommandation> found;
+        if (parcelId != null && status != null) {
+            found = recommendations.findByParcelIdAndStatutOrderByGenereeLeDesc(parcelId, status);
+        } else if (parcelId != null) {
+            found = recommendations.findByParcelIdOrderByGenereeLeDesc(parcelId);
+        } else if (status != null) {
+            found = recommendations.findByStatutOrderByGenereeLeDesc(status);
+        } else {
+            found = recommendations.findAllByOrderByGenereeLeDesc();
+        }
+        return found.stream().map(RecommendationView::of).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public RecommendationView find(UUID id) {
+        return RecommendationView.of(require(id));
+    }
+
+    /** Trace complete : entrees, regles et decisions de securite. */
+    @Transactional(readOnly = true)
+    public RecommendationTraceView trace(UUID id) {
+        return RecommendationTraceView.of(require(id));
+    }
+
+    /**
+     * Enregistre la decision d'un agronome.
+     *
+     * @param id            recommandation concernee
+     * @param request       decision, dose eventuelle et commentaire
+     * @param correlationId identifiant de correlation
+     * @return recommandation mise a jour
+     */
+    public RecommendationView decide(UUID id, DecisionRequest request, String correlationId) {
+        if (!CurrentUser.hasRole("AGRONOME") && !CurrentUser.hasRole("ADMIN")) {
+            throw new DomainException("RECOMMANDATION_FORBIDDEN",
+                    "Seul un agronome peut decider d'une recommandation");
+        }
+        Recommandation recommandation = require(id);
+        recommandation.decider(CurrentUser.requireId(), request.decision(), request.doseMm(),
+                request.commentaire());
+        Recommandation saved = recommendations.save(recommandation);
+        publisher.recommendationDecided(saved, correlationId);
+        return RecommendationView.of(saved);
+    }
+
+    /**
+     * Declare une irrigation appliquee sur le terrain.
+     *
+     * @param request       parcelle, duree, debit et recommandation suivie
+     * @param correlationId identifiant de correlation
+     * @return application persistee
+     */
+    public ApplicationView declareApplication(ApplicationRequest request, String correlationId) {
+        double areaHa = parcelAreaHa(request.parcelId());
+        IrrigationAppliqueeEntity application = new IrrigationAppliqueeEntity(UUID.randomUUID(),
+                request.parcelId(), request.recommendationId(), request.startedAt(),
+                request.durationMin(), request.flowM3h(), areaHa, CurrentUser.requireId());
+        IrrigationAppliqueeEntity saved = applications.save(application);
+
+        if (request.recommendationId() != null) {
+            recommendations.findById(request.recommendationId()).ifPresent(r -> {
+                r.marquerAppliquee();
+                recommendations.save(r);
+            });
+        }
+        publisher.irrigationApplied(saved, correlationId);
+        return ApplicationView.of(saved);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ApplicationView> applications(UUID parcelId) {
+        List<IrrigationAppliqueeEntity> found = parcelId == null
+                ? applications.findAllByOrderByDebutDesc()
+                : applications.findByParcelIdOrderByDebutDesc(parcelId);
+        return found.stream().map(ApplicationView::of).toList();
+    }
+
+    /** Parametres de securite administrables. */
+    @Transactional(readOnly = true)
+    public List<SafetyParameterView> safetyRules() {
+        return parameters.findAllByOrderByCodeAscHorizonJoursAsc().stream()
+                .map(SafetyParameterView::of)
+                .toList();
+    }
+
+    /**
+     * Met a jour un parametre de securite ; absent, il est cree.
+     *
+     * @param request code, horizon et valeur
+     * @return parametre enregistre
+     */
+    public SafetyParameterView updateSafetyRule(SafetyParameterUpdate request) {
+        if (!CurrentUser.hasRole("ADMIN") && !CurrentUser.hasRole("ML_ENGINEER")) {
+            throw new DomainException("PARAMETRE_FORBIDDEN",
+                    "Seul un administrateur ou un ingenieur ML peut modifier les regles de securite");
+        }
+        if (!IrrigationConstants.isSupportedHorizon(request.horizonDays())) {
+            throw new DomainException("PARAMETRE_HORIZON_INVALIDE",
+                    "L'horizon doit valoir 3, 7 ou 14 jours");
+        }
+        CodeRegleSecurite regle;
+        try {
+            regle = CodeRegleSecurite.valueOf(request.code());
+        } catch (IllegalArgumentException e) {
+            throw new DomainException("PARAMETRE_CODE_INCONNU", "Regle inconnue : " + request.code());
+        }
+        ParametreSecurite parametre = parameters
+                .findByCodeAndHorizonJours(regle.name(), request.horizonDays())
+                .orElseGet(() -> new ParametreSecurite(UUID.randomUUID(), regle,
+                        request.horizonDays(), request.value()));
+        parametre.update(request.value());
+        return SafetyParameterView.of(parameters.save(parametre));
+    }
+
+    /**
+     * Reconstitue le bilan hydrique FAO-56 d'une parcelle sur une fenetre de
+     * jours terminee la veille.
+     *
+     * @param parcelId    parcelle concernee
+     * @param windowDays  nombre de jours de la fenetre (7 par defaut)
+     * @return bilan hydrique et dose cible
+     */
+    @Transactional(readOnly = true)
+    public WaterBalanceView waterBalance(UUID parcelId, Integer windowDays) {
+        int window = windowDays == null || windowDays <= 0 ? IrrigationConstants.DEFAULT_HORIZON : windowDays;
+        LocalDate to = LocalDate.now().minusDays(1);
+        LocalDate from = to.minusDays(window - 1L);
+        ensureParcelExists(parcelId);
+
+        ParcelSignals signals = signalCollector.collectHistory(parcelId, from, window);
+        ParcelContext context = parcelContext(parcelId);
+        double eta = context == null ? 0.9 : context.eta();
+        double dStar = context == null ? IrrigationConstants.D_STAR_MM : context.dStarMm();
+
+        List<Double> daily = new ArrayList<>();
+        double deficit = 0.0;
+        for (var day : signals.weather()) {
+            double kc = context == null ? 1.0 : context.kc();
+            deficit = Math.max(0.0, deficit + (day.et0Mm() * kc) - day.rainMm());
+            daily.add(round2(deficit));
+        }
+        double target = BilanHydrique.cibleMm(deficit, signals.et0SumMm(), signals.rainSumMm(),
+                dStar, eta);
+        return WaterBalanceView.of(new BilanHydrique(parcelId, from, to, deficit,
+                round2(signals.rainSumMm()), round2(signals.et0SumMm()), dStar, eta,
+                round2(target), daily));
+    }
+
+    private Recommandation require(UUID id) {
+        return recommendations.findById(id)
+                .orElseThrow(() -> new DomainException("RECOMMANDATION_NOT_FOUND",
+                        "Recommandation introuvable : " + id));
+    }
+
+    private void ensureParcelExists(UUID parcelId) {
+        ParcelSnapshot snapshot = parcelPort.fetch(parcelId);
+        if (snapshot != null && snapshot.known() && !snapshot.exists()) {
+            throw new DomainException("RECOMMANDATION_PARCEL_NOT_FOUND",
+                    "Parcelle inconnue : " + parcelId);
+        }
+    }
+
+    private double parcelAreaHa(UUID parcelId) {
+        ParcelSnapshot snapshot = parcelPort.fetch(parcelId);
+        if (snapshot == null || !snapshot.known() || !snapshot.exists() || snapshot.areaHa() <= 0) {
+            throw new DomainException("IRRIGATION_PARCEL_NOT_FOUND",
+                    "Parcelle inconnue ou surface indisponible : " + parcelId);
+        }
+        return snapshot.areaHa();
+    }
+
+    private ParcelContext parcelContext(UUID parcelId) {
+        try {
+            return parcelPort.context(parcelId);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private UUID agronomistId(UUID parcelId) {
+        ParcelContext context = parcelContext(parcelId);
+        return context == null ? null : context.agronomistId();
+    }
+
+    private int parameterValue(CodeRegleSecurite regle, int horizon, double fallback) {
+        return parameters.findByCodeAndHorizonJours(regle.name(), horizon)
+                .map(p -> (int) Math.round(p.getValeur()))
+                .orElse((int) Math.round(fallback));
+    }
+
+    private static long probeAgeDays(ParcelSignals signals) {
+        ProbeSnapshot probe = signals.probe();
+        if (probe == null || probe.measuredAt() == null) {
+            return Long.MAX_VALUE;
+        }
+        return ChronoUnit.DAYS.between(probe.measuredAt(), Instant.now());
+    }
+
+    private Predictor selectPredictor(int horizonDays) {
+        return predictors.stream()
+                .filter(p -> p.supports(horizonDays))
+                .findFirst()
+                .orElseThrow(() -> new DomainException("RECOMMANDATION_NO_PREDICTOR",
+                        "Aucun predicteur disponible pour l'horizon " + horizonDays + " jours."));
+    }
+
+    private static List<String> inputTrace(ParcelSignals signals, DoseComputation computation) {
+        return List.of(
+                "parcelId=" + signals.parcelId(),
+                "horizonDays=" + signals.horizonDays(),
+                "rainSumMm=" + round2(signals.rainSumMm()),
+                "et0SumMm=" + round2(signals.et0SumMm()),
+                "sensorHumidity=" + signals.sensorHumidity(),
+                "waterQuotaM3Ha=" + signals.waterQuotaM3Ha(),
+                "rawDoseMm=" + computation.rawDoseMm(),
+                "degradation=" + String.join(",", signals.degradation()));
+    }
+
+    private static double round2(double value) {
+        return Math.round(value * 100.0) / 100.0;
+    }
+}

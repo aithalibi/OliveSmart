@@ -8,6 +8,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -52,6 +54,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return build(problem, "INVALID_STATE", "Etat incompatible avec l'operation");
     }
 
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ProblemDetail> handleAccessDenied(AccessDeniedException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN,
+                "Droits insuffisants pour cette operation");
+        return build(problem, "ACCESS_DENIED", "Acces refuse");
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ProblemDetail> handleUnexpected(Exception ex) {
         log.error("Erreur non geree", ex);
@@ -79,6 +88,24 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .headers(headers)
                 .body(problem);
+    }
+
+    /**
+     * Rejet des requetes mal formees (JSON illisible, type de parametre invalide).
+     *
+     * <p>Le handler par defaut de {@link ResponseEntityExceptionHandler} renvoie un corps Spring
+     * sans champ {@code code} ; on le remplace pour garder un contrat homogene.</p>
+     */
+    @Override
+    protected ResponseEntity<Object> handleHttpMessageNotReadable(HttpMessageNotReadableException ex,
+                                                                  HttpHeaders headers,
+                                                                  HttpStatusCode status,
+                                                                  WebRequest request) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
+                "Le corps de la requete est illisible ou mal forme");
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .headers(headers)
+                .body(build(problem, "MALFORMED_REQUEST", "Requete invalide").getBody());
     }
 
     private ResponseEntity<ProblemDetail> build(ProblemDetail problem, String code, String title) {

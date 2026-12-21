@@ -1,0 +1,152 @@
+# Infrastructure OliveSmart Maroc - developpement local.
+#
+# Choix de ports : les ports 8081, 8085 et 8088 sont deja occupes sur ce poste
+# par d'autres projets. Tous les services applicatifs utilisent donc la plage
+# 8080-8089 en excluant ces trois valeurs, et les bases une plage dediee.
+#
+# Profils : `core` (par defaut) demarre les 3 bases + la messagerie.
+#           `full` ajoute Kafka, utile seulement pour le monitoring des flux.
+
+name: olivesmart
+
+services:
+
+  # ---------------------------------------------------------------------------
+  # Bases relationnelles OLTP (authdb, irrigdb, preddb, analyticsdb,
+  # notificationdb, alertdb, reportdb)
+  # ---------------------------------------------------------------------------
+  postgres-core:
+    image: postgres:16-alpine
+    container_name: olivesmart-postgres-core
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: olive
+      POSTGRES_PASSWORD: olive_dev_pwd
+      POSTGRES_DB: postgres
+      # Accelere l'initialisation sur un poste de developpement.
+      POSTGRES_INITDB_ARGS: "--data-checksums"
+    ports:
+      - "5433:5432"
+    volumes:
+      - pg-core-data:/var/lib/postgresql/data
+      - ./init/core:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U olive -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # ---------------------------------------------------------------------------
+  # PostGIS dedie a farm-service (geometries de parcelles)
+  # ---------------------------------------------------------------------------
+  postgres-farm:
+    image: postgis/postgis:16-3.4-alpine
+    container_name: olivesmart-postgres-farm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: olive
+      POSTGRES_PASSWORD: olive_dev_pwd
+      POSTGRES_DB: postgres
+    ports:
+      - "5434:5432"
+    volumes:
+      - pg-farm-data:/var/lib/postgresql/data
+      - ./init/farm:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U olive -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # ---------------------------------------------------------------------------
+  # TimescaleDB : series temporelles (meteo, previsions, capteurs, monitoring)
+  # ---------------------------------------------------------------------------
+  timescaledb:
+    image: timescale/timescaledb:latest-pg16
+    container_name: olivesmart-timescaledb
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: olive
+      POSTGRES_PASSWORD: olive_dev_pwd
+      POSTGRES_DB: postgres
+    ports:
+      - "5435:5432"
+    volumes:
+      - tsdb-data:/var/lib/postgresql/data
+      - ./init/tsdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U olive -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # ---------------------------------------------------------------------------
+  # RabbitMQ : evenements metier (E1-E18) et files de travail
+  # ---------------------------------------------------------------------------
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: olivesmart-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: olive
+      RABBITMQ_DEFAULT_PASS: olive_dev_pwd
+    ports:
+      - "5672:5672"    # AMQP
+      - "15672:15672"  # console de gestion
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+
+  # ---------------------------------------------------------------------------
+  # Redis : cache de l'api-gateway (limitation de debit, sessions techniques)
+  # ---------------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: olivesmart-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "no", "--save", ""]
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # ---------------------------------------------------------------------------
+  # Kafka (KRaft, sans ZooKeeper) : flux haut debit `weather.et0` et `sensor.readings`
+  # ---------------------------------------------------------------------------
+  kafka:
+    image: apache/kafka:3.8.0
+    container_name: olivesmart-kafka
+    restart: unless-stopped
+    profiles: ["full"]
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      CLUSTER_ID: olivesmart-kraft-cluster
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+
+volumes:
+  pg-core-data:
+  pg-farm-data:
+  tsdb-data:
+  rabbitmq-data:
+  kafka-data:

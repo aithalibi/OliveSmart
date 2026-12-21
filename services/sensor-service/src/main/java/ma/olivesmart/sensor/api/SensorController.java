@@ -28,7 +28,7 @@ public class SensorController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'AGRONOMIST', 'FARMER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'AGRONOME', 'EXPLOITANT')")
     public ResponseEntity<SensorDtos.SensorView> register(@Valid @RequestBody SensorDtos.RegisterSensorRequest request) {
         SensorDtos.SensorView view = sensorService.registerSensor(request.parcelId(), request.serial(),
                 request.type(), request.depthCm());
@@ -41,7 +41,7 @@ public class SensorController {
     }
 
     @PostMapping("/{sensorId}/readings")
-    @PreAuthorize("hasAnyRole('ADMIN', 'AGRONOMIST', 'FARMER', 'IOT_DEVICE')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'AGRONOME', 'EXPLOITANT', 'SERVICE')")
     public ResponseEntity<SensorDtos.ReadingView> ingest(@PathVariable UUID sensorId,
                                                          @Valid @RequestBody SensorDtos.IngestReadingRequest request) {
         SensorDtos.ReadingView view = sensorService.ingestReading(sensorId, request.measuredAt(),

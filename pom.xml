@@ -25,11 +25,14 @@
         <module>infrastructure/discovery-server</module>
         <module>infrastructure/api-gateway</module>
         <module>services/auth-service</module>
-        <module>services/parcel-service</module>
+        <module>services/farm-service</module>
         <module>services/weather-service</module>
         <module>services/forecast-service</module>
         <module>services/sensor-service</module>
-        <module>services/recommendation-service</module>
+        <module>services/irrigation-service</module>
+        <module>services/prediction-service</module>
+        <module>services/analytics-service</module>
+        <module>services/notification-service</module>
         <module>services/alert-service</module>
         <module>services/monitoring-service</module>
         <module>services/report-service</module>

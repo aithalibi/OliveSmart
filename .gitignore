@@ -44,3 +44,12 @@ desktop.ini
 *.local.yml
 application-local.yml
 application-secrets.yml
+
+# Worker d'inference Python (artefacts regenerables par build_models.py)
+services/ml-inference-service/.venv/
+services/ml-inference-service/__pycache__/
+services/ml-inference-service/catboost_info/
+services/ml-inference-service/outputs/
+services/ml-inference-service/models/*.joblib
+services/ml-inference-service/models/*.pkl
+
