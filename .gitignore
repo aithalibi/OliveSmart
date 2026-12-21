@@ -38,6 +38,12 @@ logs/
 Thumbs.db
 desktop.ini
 
+# Front (Vite / TypeScript)
+web/node_modules/
+web/dist/
+web/tsconfig.tsbuildinfo
+web/.vite/
+
 # Secrets / local overrides
 .env
 .env.local
