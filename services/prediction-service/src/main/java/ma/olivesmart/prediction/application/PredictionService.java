@@ -1,6 +1,7 @@
 package ma.olivesmart.prediction.application;
 
 import ma.olivesmart.common.domain.exception.DomainException;
+import ma.olivesmart.prediction.api.PredictionDtos;
 import ma.olivesmart.prediction.api.PredictionDtos.CalibrationRequest;
 import ma.olivesmart.prediction.api.PredictionDtos.CalibrationView;
 import ma.olivesmart.prediction.api.PredictionDtos.InferenceStatusView;
@@ -82,7 +83,7 @@ public class PredictionService {
         DoseModel.FeatureVector vector = new DoseModel.FeatureVector(horizon, request.et0SumMm(),
                 request.etcSumMm(), request.rainMm(), request.sensorHumidityPct(),
                 request.probeAgeDays(), request.soilMoisturePct(), request.tawMm(),
-                request.rawRatio(), request.kc());
+                request.rawRatio(), request.kc(), toWeather(request.weather()));
 
         Modele modele = resolveModel(request.modelCode());
         VersionModele version = resolveVersion(modele);
@@ -293,5 +294,14 @@ public class PredictionService {
 
     private static double round2(double value) {
         return Math.round(value * 100.0) / 100.0;
+    }
+
+    /** Projette la meteo recue sur le record du moteur ; null si absente. */
+    private static DoseModel.Weather toWeather(PredictionDtos.WeatherRequest w) {
+        if (w == null) {
+            return null;
+        }
+        return new DoseModel.Weather(w.tmeanC(), w.tmaxC(), w.tminC(), w.rhPct(), w.u2Ms(),
+                w.rsMjM2(), w.rain7Mm(), w.rain14Mm(), w.rain30Mm(), w.dryDays());
     }
 }

@@ -36,6 +36,7 @@ public final class PredictionDtos {
      * @param rawRatio          fraction facilement utilisable
      * @param kc                coefficient cultural
      * @param modelCode         modele impose, facultatif
+     * @param weather           meteo de la fenetre, facultative (repli synthetique)
      */
     public record PredictionRequest(
             @NotNull(message = "parcelId obligatoire") UUID parcelId,
@@ -49,7 +50,35 @@ public final class PredictionDtos {
             @Positive double tawMm,
             @DecimalMin("0.0") double rawRatio,
             @DecimalMin("0.0") double kc,
-            String modelCode) {
+            String modelCode,
+            WeatherRequest weather) {
+    }
+
+    /**
+     * Meteo observee ou prevue sur la fenetre d'irrigation.
+     *
+     * @param tmeanC   temperature moyenne (C)
+     * @param tmaxC    temperature maximale (C)
+     * @param tminC    temperature minimale (C)
+     * @param rhPct    humidite relative moyenne (%)
+     * @param u2Ms     vent a 2 m (m/s)
+     * @param rsMjM2   rayonnement solaire (MJ/m2/j)
+     * @param rain7Mm  pluie cumulee 7 j
+     * @param rain14Mm pluie cumulee 14 j
+     * @param rain30Mm pluie cumulee 30 j
+     * @param dryDays  jours secs consecutifs
+     */
+    public record WeatherRequest(
+            double tmeanC,
+            double tmaxC,
+            double tminC,
+            double rhPct,
+            double u2Ms,
+            double rsMjM2,
+            double rain7Mm,
+            double rain14Mm,
+            double rain30Mm,
+            double dryDays) {
     }
 
     public record PredictionView(

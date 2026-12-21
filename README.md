@@ -74,6 +74,7 @@ La communication inter-services est **résiliente par conception** : si `forecas
 | `sensor-service` | 8087 | Capteurs d'humidité du sol, fraîcheur des mesures | `sensordb` (TimescaleDB) |
 | `irrigation-service` | 8089 | **Cœur scientifique** : recommandation, décision, bilan hydrique | `irrigdb` (PostgreSQL) |
 | `prediction-service` | 8094 | Catalogue de modèles, versions, prédiction de dose, calibrations | `predictiondb` (PostgreSQL) |
+| `ml-inference-service` | 8097 | Worker FastAPI servant les artefacts OLV-3 (hybride FAO-56 + boosting) | — (charges `bundle.pkl`) |
 | `analytics-service` | 8095 | Qualité du modèle, dérive KS, alertes, indicateurs agro | `analyticsdb` (PostgreSQL) |
 | `notification-service` | 8096 | Abonnements, gabarits, envois EMAIL / SMS / WHATSAPP | `notificationdb` (PostgreSQL) |
 | `monitoring-service` | 8090 | Supervision, couverture capteurs, heartbeat | `monitoringdb` (TimescaleDB) |
@@ -138,7 +139,27 @@ Le résultat est arrondi au dixième.
 
 > Le coefficient `0.77 × Rs` du rayonnement net courtes longueurs d'onde est **volontairement** conservé tel quel : il reproduit fidèlement le notebook de recherche d'origine.
 
-**Extension ML** — `Predictor` est une interface. L'implémentation actuelle est purement Java (FAO-56). Un modèle entraîné (ONNX/LSTM) s'y branche sans toucher au reste du service.
+**Extension ML** — `prediction-service` sert un **vrai modèle entraîné**. Le moteur
+hybride (FAO-56 + boosting résiduel, quantiles conformes) est produit par
+`OLV3_NOTEBOOK_UNIQUE_v2_remarques_corrige.ipynb` et exposé par un worker Python,
+`ml-inference-service`. `MlDoseModel` appelle ce worker via REST et retombe sur
+`Fao56DoseModel` s'il est injoignable : le système ne tombe jamais en panne.
+
+```bash
+# dose en mm avec intervalle conforme, servie par le modèle entraîné
+POST /api/v1/predictions
+{ "parcelId": "…", "horizonDays": 7, "et0SumMm": 52, "etcSumMm": 36, … }
+→ { "modelCode": "hybrid-h7", "modelVersion": "olv3-step1-42",
+    "doseMm": 63.0, "lowMm": 60.13, "highMm": 72.78,
+    "strategy": "CONFORMAL_GLISSANT", "degraded": false }
+
+# état de la liaison au worker
+GET /api/v1/models/inference
+→ { "reachable": true, "modelVersion": "olv3-step1-42", "featureCount": 32, … }
+```
+
+Détails, contrat HTTP, règles métier et procédure de réentraînement :
+[docs/ML_INFERENCE.md](docs/ML_INFERENCE.md).
 
 ---
 

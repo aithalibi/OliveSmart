@@ -145,26 +145,40 @@ public class MlDoseModel implements DoseModel {
         double doy = 180.0;
         double angle = 2 * Math.PI * (doy - 1) / 365.25;
 
+        // Meteo reelle si le service de meteo en a fourni une, sinon reconstitution
+        // saisonniere : les variables physiques restent exactes dans les deux cas.
+        DoseModel.Weather w = in.weather();
+        double tmean = w == null ? 22.0 + 8.0 * Math.sin(angle) : w.tmeanC();
+        double tmax = w == null ? 30.0 + 9.0 * Math.sin(angle) : w.tmaxC();
+        double tmin = w == null ? 14.0 + 7.0 * Math.sin(angle) : w.tminC();
+        double rh = w == null ? 55.0 : w.rhPct();
+        double u2 = w == null ? 2.5 : w.u2Ms();
+        double rs = w == null ? Math.max(8.0, et0 * 3.4) : w.rsMjM2();
+        double rain7 = w == null ? rainDay * 7 : w.rain7Mm();
+        double rain14 = w == null ? rainDay * 14 : w.rain14Mm();
+        double rain30 = w == null ? rainDay * 30 : w.rain30Mm();
+        double dryDays = w == null ? (rainDay > 1.0 ? 0.0 : 21.0) : w.dryDays();
+
         Map<String, Double> f = new LinkedHashMap<>();
         f.put("doy_sin", Math.sin(angle));
         f.put("doy_cos", Math.cos(angle));
-        f.put("tmean", 22.0 + 8.0 * Math.sin(angle));
-        f.put("tmax", 30.0 + 9.0 * Math.sin(angle));
-        f.put("tmin", 14.0 + 7.0 * Math.sin(angle));
-        f.put("rh", 55.0);
-        f.put("u2", 2.5);
-        f.put("rs", Math.max(8.0, et0 * 3.4));
+        f.put("tmean", tmean);
+        f.put("tmax", tmax);
+        f.put("tmin", tmin);
+        f.put("rh", rh);
+        f.put("u2", u2);
+        f.put("rs", rs);
         f.put("p", rainDay);
         f.put("et0", et0);
         f.put("et0_m3", et0Day);
         f.put("et0_m7", et0Day);
         f.put("et0_m14", et0Day * 0.97);
         f.put("p_s3", rainDay * 3);
-        f.put("p_s7", rainDay * 7);
-        f.put("p_s14", rainDay * 14);
-        f.put("p_s30", rainDay * 30);
-        f.put("tmax_m7", 30.0 + 9.0 * Math.sin(angle));
-        f.put("dry_days", rainDay > 1.0 ? 0.0 : 21.0);
+        f.put("p_s7", rain7);
+        f.put("p_s14", rain14);
+        f.put("p_s30", rain30);
+        f.put("tmax_m7", tmax);
+        f.put("dry_days", dryDays);
         f.put("fc_et0_sum", et0Day * horizon);
         f.put("fc_p_sum", rainDay * horizon);
         f.put("fc_et0_s3", et0Day * 3);

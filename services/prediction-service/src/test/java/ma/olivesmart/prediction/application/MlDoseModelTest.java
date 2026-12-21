@@ -74,6 +74,44 @@ class MlDoseModelTest {
     }
 
     @Test
+    void reconstitueLaMeteoQuandElleEstAbsente() {
+        var features = new MlDoseModel(unreachableClient(), fallback, true).features(VECTOR);
+
+        assertThat(features).hasSize(32);
+        // Sans meteo, tmean/tmax/tmin suivent la saisonnalite figee (doy = 180) :
+        // le modele conserve des valeurs deterministes et plausibles, pas des zeros.
+        assertThat(features.get("tmean")).isBetween(20.0, 24.0);
+        assertThat(features.get("tmax")).isBetween(28.0, 32.0);
+        assertThat(features.get("tmin")).isBetween(12.0, 16.0);
+        assertThat(features.get("rh")).isEqualTo(55.0);
+        assertThat(features.get("u2")).isEqualTo(2.5);
+        assertThat(features.get("p_s7")).isZero();
+    }
+
+    @Test
+    void utiliseLaMeteoFournieAuLieuDeLaReconstitutionSaisonniere() {
+        DoseModel.Weather meteo = new DoseModel.Weather(
+                18.0, 26.0, 11.0, 72.0, 3.4, 19.5, 12.0, 25.0, 48.0, 4.0);
+        DoseModel.FeatureVector avecMeteo = new DoseModel.FeatureVector(
+                7, 52.0, 36.0, 0.0, 42.0, 0L, 30.0, 110.0, 55.0, 0.7, meteo);
+
+        var features = new MlDoseModel(unreachableClient(), fallback, true).features(avecMeteo);
+
+        assertThat(features).hasSize(32);
+        assertThat(features.get("tmean")).isEqualTo(18.0);
+        assertThat(features.get("tmax")).isEqualTo(26.0);
+        assertThat(features.get("tmin")).isEqualTo(11.0);
+        assertThat(features.get("rh")).isEqualTo(72.0);
+        assertThat(features.get("u2")).isEqualTo(3.4);
+        assertThat(features.get("rs")).isEqualTo(19.5);
+        assertThat(features.get("p_s7")).isEqualTo(12.0);
+        assertThat(features.get("p_s14")).isEqualTo(25.0);
+        assertThat(features.get("p_s30")).isEqualTo(48.0);
+        assertThat(features.get("dry_days")).isEqualTo(4.0);
+        assertThat(features.get("tmax_m7")).isEqualTo(26.0);
+    }
+
+    @Test
     void exposeDesReglagesParDefautUtilisables() {
         MlInferenceProperties properties = new MlInferenceProperties();
 
