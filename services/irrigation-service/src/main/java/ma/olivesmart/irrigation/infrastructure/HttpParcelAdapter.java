@@ -22,12 +22,14 @@ public class HttpParcelAdapter implements ParcelPort {
     private final WebClient client;
     private final long timeoutMs;
     private final Double defaultQuota;
+    private final IrrigationProperties properties;
     private final ObjectMapper mapper = new ObjectMapper();
 
     public HttpParcelAdapter(WebClient.Builder builder, IrrigationProperties properties) {
         this.client = builder.baseUrl(properties.getFarmBaseUrl()).build();
         this.timeoutMs = properties.getRequestTimeoutMs();
         this.defaultQuota = properties.getDefaultQuotaM3Ha();
+        this.properties = properties;
     }
 
     @Override
@@ -55,6 +57,7 @@ public class HttpParcelAdapter implements ParcelPort {
             JsonNode root = mapper.readTree(body);
             JsonNode agronomist = root.path("agronomistId");
             return new ParcelContext(parcelId,
+                    root.path("parcelName").asText(null),
                     root.path("areaHa").asDouble(0.0),
                     root.path("tawMm").asDouble(0.0),
                     root.path("rawMm").asDouble(0.0),
@@ -71,8 +74,8 @@ public class HttpParcelAdapter implements ParcelPort {
     }
 
     private String get(String uri, UUID parcelId) {
-        return client.get()
-                .uri(uri, parcelId)
+        return ServiceHeaders.withServiceIdentity(
+                        client.get().uri(uri, parcelId), properties)
                 .retrieve()
                 .bodyToMono(String.class)
                 .timeout(Duration.ofMillis(timeoutMs))

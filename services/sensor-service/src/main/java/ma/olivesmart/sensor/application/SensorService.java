@@ -125,8 +125,10 @@ public class SensorService {
             ReadingFreshness freshness = ReadingFreshness.of(
                     LocalDateTime.ofInstant(reading.getMeasuredAt(), ZoneId.systemDefault()), now,
                     IrrigationConstants.PROBE_MAX_AGE_DAYS);
-            views.add(new SensorDtos.SensorFreshness(reading.getSensorId(), null, reading.getMeasuredAt(),
-                    freshness.isStale(), freshness.ageHours()));
+            String serial = sensors.findById(reading.getSensorId()).map(Sensor::getSerial).orElse(null);
+            views.add(new SensorDtos.SensorFreshness(reading.getSensorId(), serial, reading.getMeasuredAt(),
+                    freshness.isStale(), freshness.ageHours(),
+                    reading.getHumidityPct(), reading.getTemperatureC()));
             mostRecentAgeHours = Math.min(mostRecentAgeHours, freshness.ageHours());
             anyStale = anyStale || freshness.isStale();
         }

@@ -15,6 +15,6 @@ import java.util.UUID;
  * @param eta          efficience d'application
  * @param agronomistId agronome en charge, null si aucune affectation en cours
  */
-public record ParcelContext(UUID parcelId, double areaHa, double tawMm, double rawMm, double kc,
+public record ParcelContext(UUID parcelId, String parcelName, double areaHa, double tawMm, double rawMm, double kc,
                             double dStarMm, double eta, UUID agronomistId) {
 }

@@ -49,6 +49,33 @@ public class SignalCollector {
      * @param now         instant de reference
      * @return signaux jamais null
      */
+    public SignalsView collectView(UUID parcelId, int horizonDays, Instant now) {
+        ParcelSignals signals = collect(parcelId, horizonDays, now);
+        return new SignalsView(
+                signals.sensorHumidity(),
+                signals.probe().measuredAt(),
+                signals.weatherStale(),
+                signals.probe().measuredAt() == null,
+                signals.degradation());
+    }
+
+    /**
+     * Etat synthetique des signaux, consomme par les vues de pilotage.
+     *
+     * @param sensorHumidity derniere humidite mesuree, null si sonde muette
+     * @param probeMeasuredAt horodatage de la derniere mesure
+     * @param weatherStale     couverture meteo insuffisante sur l'horizon
+     * @param sensorStale      aucune mesure de sonde exploitable
+     * @param degradation      motifs de degradation accumules
+     */
+    public record SignalsView(
+            Double sensorHumidity,
+            Instant probeMeasuredAt,
+            boolean weatherStale,
+            boolean sensorStale,
+            List<String> degradation) {
+    }
+
     public ParcelSignals collect(UUID parcelId, int horizonDays, Instant now) {
         LocalDate from = LocalDate.now();
         List<String> degradation = new ArrayList<>();

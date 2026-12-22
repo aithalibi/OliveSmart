@@ -142,7 +142,7 @@ public class ParcelService {
                 .map(Affectation::getAgronomeId)
                 .findFirst()
                 .orElse(null);
-        return new ParcelContextView(parcel.getId(), parcel.getFarmId(), parcel.getOwnerId(),
+        return new ParcelContextView(parcel.getId(), parcel.getName(), parcel.getFarmId(), parcel.getOwnerId(),
                 parcel.getAreaHa(), parcel.getWeatherZoneId(), parcel.getLatitude(),
                 parcel.getLongitude(), parcel.getAltitudeM(), agronomistId,
                 profile.getTawMm(), profile.rawMm(), profile.getKc(), profile.getDEtoileMm(),

@@ -185,4 +185,24 @@ public final class IrrigationDtos {
     /** Filtre d'historique : parcelle et/ou statut. */
     public record RecommendationFilter(UUID parcelId, StatutRecommandation status) {
     }
+
+    /**
+     * Vue consolidée multi-parcelles pour le tableau de bord agronome : dernière
+     * recommandation, dernier bilan hydrique et santé de la sonde par parcelle.
+     */
+    public record ParcelScheduleView(
+            UUID parcelId,
+            String parcelName,
+            Integer horizonDays,
+            String status,
+            double doseMm,
+            double intervalLowMm,
+            double intervalHighMm,
+            Double deficitDrMm,
+            Double dStarMm,
+            Double targetMm,
+            Double stressRatio,
+            boolean sensorStale,
+            String modelCode) {
+    }
 }

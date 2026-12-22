@@ -33,17 +33,20 @@ public class HttpWeatherAdapter implements WeatherPort {
 
     private final WebClient client;
     private final long timeoutMs;
+    private final IrrigationProperties properties;
 
     public HttpWeatherAdapter(WebClient.Builder builder, IrrigationProperties properties) {
         this.client = builder.baseUrl(properties.getForecastBaseUrl()).build();
         this.timeoutMs = properties.getRequestTimeoutMs();
+        this.properties = properties;
     }
 
     @Override
     public List<DailyWeather> fetch(UUID parcelId, LocalDate from, int horizonDays) {
         try {
-            String body = client.get()
-                    .uri("/api/v1/forecasts/parcels/{id}?horizonDays={h}", parcelId, horizonDays)
+            String body = ServiceHeaders.withServiceIdentity(
+                            client.get().uri("/api/v1/forecasts/parcels/{id}?horizonDays={h}", parcelId, horizonDays),
+                            properties)
                     .retrieve()
                     .bodyToMono(String.class)
                     .timeout(Duration.ofMillis(timeoutMs))

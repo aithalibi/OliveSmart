@@ -194,6 +194,7 @@ public final class FarmDtos {
     /** Etat minimal consomme par les autres services (irrigation, meteo). */
     public record ParcelContextView(
             UUID parcelId,
+            String parcelName,
             UUID farmId,
             UUID ownerId,
             double areaHa,

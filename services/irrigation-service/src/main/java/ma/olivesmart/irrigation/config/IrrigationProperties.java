@@ -16,6 +16,18 @@ public class IrrigationProperties {
     private long requestTimeoutMs = 2500;
     private Double defaultQuotaM3Ha = 4500.0;
 
+    /** Service d'inference OLV-3 ; vide desactive le predicteur ML. */
+    private String predictionBaseUrl = "http://prediction-service";
+    /** Horizon servi par le modele entraine. */
+    private int mlHorizonDays = 7;
+    /** Valeurs de repli du profil agronomique lorsque le service ferme ne repond pas. */
+    private double profileTawMm = 85.0;
+    private double profileRawRatio = 0.5;
+    private double profileKc = 0.65;
+    /** Identite de service presentee aux services internes. */
+    private String serviceUserId = "irrigation-service";
+    private String serviceRoles = "ROLE_SERVICE";
+
     public String getModelCode() {
         return modelCode;
     }
@@ -86,5 +98,61 @@ public class IrrigationProperties {
 
     public void setDefaultQuotaM3Ha(Double defaultQuotaM3Ha) {
         this.defaultQuotaM3Ha = defaultQuotaM3Ha;
+    }
+
+    public String getPredictionBaseUrl() {
+        return predictionBaseUrl;
+    }
+
+    public void setPredictionBaseUrl(String predictionBaseUrl) {
+        this.predictionBaseUrl = predictionBaseUrl;
+    }
+
+    public int getMlHorizonDays() {
+        return mlHorizonDays;
+    }
+
+    public void setMlHorizonDays(int mlHorizonDays) {
+        this.mlHorizonDays = mlHorizonDays;
+    }
+
+    public double getProfileTawMm() {
+        return profileTawMm;
+    }
+
+    public void setProfileTawMm(double profileTawMm) {
+        this.profileTawMm = profileTawMm;
+    }
+
+    public double getProfileRawRatio() {
+        return profileRawRatio;
+    }
+
+    public void setProfileRawRatio(double profileRawRatio) {
+        this.profileRawRatio = profileRawRatio;
+    }
+
+    public double getProfileKc() {
+        return profileKc;
+    }
+
+    public void setProfileKc(double profileKc) {
+        this.profileKc = profileKc;
+    }
+
+    public String getServiceUserId() {
+        return serviceUserId;
+    }
+
+    public void setServiceUserId(String serviceUserId) {
+        this.serviceUserId = serviceUserId;
+    }
+
+    public String getServiceRoles() {
+        return serviceRoles;
+    }
+
+    public void setServiceRoles(String serviceRoles) {
+        this.serviceRoles = serviceRoles;
     }
 }

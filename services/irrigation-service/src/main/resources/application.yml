@@ -30,8 +30,13 @@ spring:
 
 olivesmart:
   irrigation:
-    model-code: hybrid-fao56
+    model-code: hybrid-h7
     model-version: 1.0.0
+    prediction-base-url: http://prediction-service
+    ml-horizon-days: 7
+    profile-taw-mm: 85.0
+    profile-raw-ratio: 0.5
+    profile-kc: 0.65
     weather-base-url: http://weather-service
     forecast-base-url: http://forecast-service
     sensor-base-url: http://sensor-service

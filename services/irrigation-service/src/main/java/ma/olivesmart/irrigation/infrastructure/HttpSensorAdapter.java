@@ -30,17 +30,19 @@ public class HttpSensorAdapter implements SensorPort {
 
     private final WebClient client;
     private final long timeoutMs;
+    private final IrrigationProperties properties;
 
     public HttpSensorAdapter(WebClient.Builder builder, IrrigationProperties properties) {
         this.client = builder.baseUrl(properties.getSensorBaseUrl()).build();
         this.timeoutMs = properties.getRequestTimeoutMs();
+        this.properties = properties;
     }
 
     @Override
     public ProbeSnapshot fetch(UUID parcelId) {
         try {
-            String body = client.get()
-                    .uri("/api/v1/sensors/parcels/{id}/freshness", parcelId)
+            String body = ServiceHeaders.withServiceIdentity(
+                            client.get().uri("/api/v1/sensors/parcels/{id}/freshness", parcelId), properties)
                     .retrieve()
                     .bodyToMono(String.class)
                     .timeout(Duration.ofMillis(timeoutMs))

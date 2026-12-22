@@ -11,13 +11,16 @@ import ma.olivesmart.common.web.security.CurrentUser;
 import ma.olivesmart.irrigation.api.IrrigationDtos.ApplicationRequest;
 import ma.olivesmart.irrigation.api.IrrigationDtos.ApplicationView;
 import ma.olivesmart.irrigation.api.IrrigationDtos.DecisionRequest;
+import ma.olivesmart.irrigation.api.IrrigationDtos.ParcelScheduleView;
 import ma.olivesmart.irrigation.api.IrrigationDtos.RecommendationRequest;
 import ma.olivesmart.irrigation.api.IrrigationDtos.RecommendationTraceView;
 import ma.olivesmart.irrigation.api.IrrigationDtos.RecommendationView;
 import ma.olivesmart.irrigation.api.IrrigationDtos.SafetyParameterUpdate;
 import ma.olivesmart.irrigation.api.IrrigationDtos.SafetyParameterView;
 import ma.olivesmart.irrigation.api.IrrigationDtos.WaterBalanceView;
+import ma.olivesmart.irrigation.application.predictor.MlPredictor;
 import ma.olivesmart.irrigation.application.predictor.Predictor;
+import ma.olivesmart.irrigation.application.SignalCollector.SignalsView;
 import ma.olivesmart.irrigation.domain.BilanHydrique;
 import ma.olivesmart.irrigation.domain.DoseComputation;
 import ma.olivesmart.irrigation.domain.IrrigationAppliqueeEntity;
@@ -298,6 +301,75 @@ public class IrrigationService {
                 round2(target), daily));
     }
 
+    /**
+     * Vue consolidee du planning : pour chaque parcelle fournie, derniere
+     * recommandation, bilan hydrique de la fenetre et etat de la sonde.
+     *
+     * @param parcelIds parcelles a agreger
+     * @param windowDays profondeur du bilan hydrique (7 par defaut)
+     * @return une ligne par parcelle, sans exception si une source est muette
+     */
+    @Transactional(readOnly = true)
+    public List<ParcelScheduleView> schedule(List<UUID> parcelIds, Integer windowDays) {
+        if (parcelIds == null || parcelIds.isEmpty()) {
+            return List.of();
+        }
+        return parcelIds.stream().map(id -> scheduleOne(id, windowDays)).toList();
+    }
+
+    private ParcelScheduleView scheduleOne(UUID parcelId, Integer windowDays) {
+        ParcelContext context;
+        try {
+            context = parcelPort.context(parcelId);
+        } catch (RuntimeException e) {
+            context = null;
+        }
+
+        Recommandation last = recommendations.findByParcelIdOrderByGenereeLeDesc(parcelId).stream()
+                .findFirst()
+                .orElse(null);
+
+        BilanHydrique balance;
+        try {
+            WaterBalanceView view = waterBalance(parcelId, windowDays);
+            List<Double> daily = view.dailyDeficitMm();
+            balance = new BilanHydrique(view.parcelId(), view.from(), view.to(), view.deficitDrMm(),
+                    view.rainPeMm(), view.etcSumMm(), view.dStarMm(), view.eta(), view.targetMm(),
+                    daily == null ? List.of() : daily);
+        } catch (RuntimeException e) {
+            balance = null;
+        }
+
+        boolean stale;
+        try {
+            SignalsView signals = signalCollector.collectView(parcelId,
+                    last == null ? IrrigationConstants.DEFAULT_HORIZON : last.getHorizonJours(),
+                    Instant.now());
+            stale = signals.sensorStale() || signals.weatherStale();
+        } catch (RuntimeException e) {
+            stale = true;
+        }
+        Double stress = null;
+        if (balance != null && balance.dEtoileMm() > 0) {
+            stress = round2(balance.deficitDrMm() / balance.dEtoileMm());
+        }
+
+        return new ParcelScheduleView(
+                parcelId,
+                context == null ? null : context.parcelName(),
+                last == null ? null : last.getHorizonJours(),
+                last == null ? null : last.getStatut().name(),
+                last == null ? 0.0 : last.getDoseMm(),
+                last == null ? 0.0 : last.getIntervalleBasMm(),
+                last == null ? 0.0 : last.getIntervalleHautMm(),
+                balance == null ? null : round2(balance.deficitDrMm()),
+                balance == null ? null : balance.dEtoileMm(),
+                balance == null ? null : round2(balance.cibleMm()),
+                stress,
+                stale,
+                last == null ? null : last.getModeleCode());
+    }
+
     private Recommandation require(UUID id) {
         return recommendations.findById(id)
                 .orElseThrow(() -> new DomainException("RECOMMANDATION_NOT_FOUND",
@@ -350,8 +422,13 @@ public class IrrigationService {
 
     private Predictor selectPredictor(int horizonDays) {
         return predictors.stream()
+                .filter(p -> p instanceof MlPredictor)
                 .filter(p -> p.supports(horizonDays))
                 .findFirst()
+                .or(() -> predictors.stream()
+                        .filter(p -> !(p instanceof MlPredictor))
+                        .filter(p -> p.supports(horizonDays))
+                        .findFirst())
                 .orElseThrow(() -> new DomainException("RECOMMANDATION_NO_PREDICTOR",
                         "Aucun predicteur disponible pour l'horizon " + horizonDays + " jours."));
     }

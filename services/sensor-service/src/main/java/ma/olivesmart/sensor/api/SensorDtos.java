@@ -75,7 +75,9 @@ public final class SensorDtos {
             String serial,
             Instant lastMeasuredAt,
             boolean stale,
-            long ageHours
+            long ageHours,
+            Double humidityPct,
+            Double temperatureC
     ) {
     }
 

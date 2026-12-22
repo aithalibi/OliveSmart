@@ -6,6 +6,7 @@ import ma.olivesmart.irrigation.application.IrrigationService;
 import ma.olivesmart.irrigation.api.IrrigationDtos.ApplicationRequest;
 import ma.olivesmart.irrigation.api.IrrigationDtos.ApplicationView;
 import ma.olivesmart.irrigation.api.IrrigationDtos.DecisionRequest;
+import ma.olivesmart.irrigation.api.IrrigationDtos.ParcelScheduleView;
 import ma.olivesmart.irrigation.api.IrrigationDtos.RecommendationRequest;
 import ma.olivesmart.irrigation.api.IrrigationDtos.RecommendationTraceView;
 import ma.olivesmart.irrigation.api.IrrigationDtos.RecommendationView;
@@ -95,6 +96,13 @@ public class IrrigationController {
     @GetMapping("/safety-rules")
     public List<SafetyParameterView> safetyRules() {
         return service.safetyRules();
+    }
+
+    /** Planning consolide multi-parcelles pour le tableau de bord agronome. */
+    @GetMapping("/schedule")
+    public List<ParcelScheduleView> schedule(@RequestParam List<UUID> parcelIds,
+                                             @RequestParam(required = false) Integer windowDays) {
+        return service.schedule(parcelIds, windowDays);
     }
 
     @PutMapping("/safety-rules")
