@@ -1,10 +1,21 @@
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { analyticsApi, farmApi, irrigationApi } from '../api/endpoints'
-import { Card, EmptyState, ErrorState, Spinner, Stat } from '../components/ui'
+import type { Parcel, ParcelSchedule } from '../api/types'
+import { BarChart, Gauge } from '../components/charts'
+import { DataTable, type Column } from '../components/DataTable'
+import { Tabs } from '../components/Tabs'
+import { Card, EmptyState, ErrorState, Field, Notice, Spinner, Stat, StatusBadge } from '../components/ui'
+
+const HORIZONS = [3, 7, 14] as const
+const DAY = 86_400_000
 
 export function PlanificateurSpace() {
+  const [horizon, setHorizon] = useState<number>(7)
   const [parcelId, setParcelId] = useState('')
+  const [tab, setTab] = useState<'campagne' | 'planning' | 'bilan'>('campagne')
+  const [selected, setSelected] = useState<ParcelSchedule | null>(null)
+
   const farms = useQuery({ queryKey: ['farms'], queryFn: farmApi.list })
   const parcels = useQuery({
     queryKey: ['all-parcels'],
@@ -15,139 +26,423 @@ export function PlanificateurSpace() {
     enabled: !!farms.data && farms.data.length > 0,
   })
 
-  const agro = useQuery({ queryKey: ['agro-indicators'], queryFn: () => analyticsApi.agroIndicators() })
+  const parcelIds = useMemo(() => (parcels.data ?? []).map((p) => p.id), [parcels.data])
 
+  const schedule = useQuery({
+    queryKey: ['schedule', parcelIds, horizon],
+    queryFn: () => irrigationApi.schedule(parcelIds, horizon),
+    enabled: parcelIds.length > 0,
+    refetchInterval: 120_000,
+  })
+
+  const agro = useQuery({ queryKey: ['agro-indicators'], queryFn: () => analyticsApi.agroIndicators() })
   const balance = useQuery({
     queryKey: ['water-balance', parcelId],
     queryFn: () => irrigationApi.waterBalance(parcelId, 7),
     enabled: !!parcelId,
   })
-
   const rules = useQuery({ queryKey: ['safety-rules'], queryFn: irrigationApi.safetyRules })
+
+  const volumeSeries = useMemo(() => {
+    if (!agro.data) return []
+    return [
+      { label: 'Prescrit', value: agro.data.originalVolumeM3 },
+      { label: 'Appliqué', value: agro.data.appliedVolumeM3 },
+      { label: 'Économisé', value: agro.data.savedVolumeM3 },
+    ]
+  }, [agro.data])
+
+  const deficitSeries = useMemo(() => {
+    if (!balance.data) return []
+    const list = balance.data.dailyDeficitMm ?? []
+    const last = balance.data.to ? new Date(balance.data.to).getTime() : Date.now()
+    return list.map((value, index) => ({
+      label: new Date(last - (list.length - 1 - index) * DAY).toLocaleDateString('fr-FR', {
+        day: '2-digit',
+        month: '2-digit',
+      }),
+      value,
+    }))
+  }, [balance.data])
+
+  const parcelById = useMemo(() => {
+    const map = new Map<string, Parcel>()
+    ;(parcels.data ?? []).forEach((p) => map.set(p.id, p))
+    return map
+  }, [parcels.data])
+
+  const rows = schedule.data ?? []
+  const totalDose = rows.reduce((sum, r) => sum + r.doseMm, 0)
+  const totalVolume = rows.reduce(
+    (sum, r) => sum + r.doseMm * (parcelById.get(r.parcelId)?.areaHa ?? 0) * 10,
+    0,
+  )
+  const atRisk = rows.filter((r) => r.sensorStale || (r.stressRatio ?? 0) >= 0.5)
+  const pending = rows.filter((r) => r.status === 'EN_ATTENTE_VALIDATION')
+
+  const columns: Column<ParcelSchedule>[] = [
+    {
+      key: 'parcel',
+      header: 'Parcelle',
+      sortValue: (r) => r.parcelName ?? r.parcelId,
+      render: (r) => (
+        <div>
+          <span className="font-medium text-slate-900">{r.parcelName ?? r.parcelId.slice(0, 8)}</span>
+          <p className="text-xs text-slate-500">
+            {parcelById.get(r.parcelId)?.areaHa ?? '?'} ha ·{' '}
+            {parcelById.get(r.parcelId)?.variety ?? '—'}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: 'dose',
+      header: 'Dose',
+      align: 'right',
+      sortValue: (r) => r.doseMm,
+      render: (r) => (
+        <div>
+          <span className="font-semibold text-slate-900">{r.doseMm} mm</span>
+          <p className="text-xs text-slate-500">
+            [{r.intervalLowMm} – {r.intervalHighMm}]
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: 'volume',
+      header: 'Volume',
+      align: 'right',
+      sortValue: (r) => r.doseMm * (parcelById.get(r.parcelId)?.areaHa ?? 0),
+      render: (r) => {
+        const area = parcelById.get(r.parcelId)?.areaHa ?? 0
+        return `${(r.doseMm * area * 10).toFixed(0)} m³`
+      },
+    },
+    {
+      key: 'stress',
+      header: 'Stress',
+      align: 'right',
+      hideOnMobile: true,
+      sortValue: (r) => r.stressRatio ?? 0,
+      render: (r) =>
+        r.stressRatio == null ? (
+          '—'
+        ) : (
+          <span className={r.stressRatio >= 0.5 ? 'font-semibold text-rose-600' : 'text-slate-600'}>
+            {(r.stressRatio * 100).toFixed(0)} %
+          </span>
+        ),
+    },
+    {
+      key: 'deficit',
+      header: 'Dr / D*',
+      align: 'right',
+      hideOnMobile: true,
+      render: (r) =>
+        r.deficitDrMm == null ? '—' : `${r.deficitDrMm.toFixed(1)} / ${r.dStarMm ?? '—'} mm`,
+    },
+    {
+      key: 'sensor',
+      header: 'Sonde',
+      align: 'center',
+      hideOnMobile: true,
+      render: (r) =>
+        r.sensorStale ? (
+          <span className="badge bg-rose-100 text-rose-700">périmée</span>
+        ) : (
+          <span className="badge bg-emerald-100 text-emerald-700">fraîche</span>
+        ),
+    },
+    {
+      key: 'status',
+      header: 'Statut',
+      align: 'right',
+      render: (r) => (r.status ? <StatusBadge status={r.status} /> : '—'),
+    },
+  ]
+
+  if (farms.isLoading) return <Spinner />
+  if (farms.error) return <ErrorState error={farms.error} />
 
   return (
     <>
-      <div>
-        <h1 className="text-xl font-semibold text-slate-900">Espace planificateur</h1>
-        <p className="text-sm text-slate-500">
-          Volumes de campagne, bilan hydrique et règles de sécurité appliquées aux recommandations.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold text-slate-900">Espace planificateur</h1>
+          <p className="text-sm text-slate-500">
+            Planifiez les tours d&apos;eau à l&apos;échelle du périmètre, arbitrez les volumes de
+            campagne et surveillez les règles de sécurité.
+          </p>
+        </div>
+        <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1">
+          {HORIZONS.map((h) => (
+            <button
+              key={h}
+              type="button"
+              onClick={() => setHorizon(h)}
+              className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
+                horizon === h ? 'bg-white text-olive-700 shadow-sm' : 'text-slate-600'
+              }`}
+            >
+              {h} j
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Volume prescrit" value={agro.data?.originalVolumeM3 ?? 0} unit="m³" />
-        <Stat label="Volume appliqué" value={agro.data?.appliedVolumeM3 ?? 0} unit="m³" />
-        <Stat label="Économie" value={agro.data?.savedVolumeM3 ?? 0} unit="m³" />
-        <Stat label="Couverture" value={agro.data?.coveragePct ?? 0} unit="%" />
+        <Stat
+          label="Dose totale planifiée"
+          value={totalDose.toFixed(1)}
+          unit="mm"
+          hint={`${rows.length} parcelle(s) sur ${horizon} j`}
+        />
+        <Stat
+          label="Volume à mobiliser"
+          value={totalVolume.toFixed(0)}
+          unit="m³"
+          hint="dose × surface exploitée"
+        />
+        <Stat
+          label="En attente de validation"
+          value={pending.length}
+          hint={pending.length > 0 ? "à arbitrer avec l'agronome" : 'aucune action requise'}
+          tone={pending.length > 0 ? 'warning' : 'positive'}
+        />
+        <Stat
+          label="Parcelles à risque"
+          value={atRisk.length}
+          hint={
+            atRisk.length > 0
+              ? atRisk
+                  .slice(0, 2)
+                  .map((r) => r.parcelName ?? r.parcelId.slice(0, 8))
+                  .join(', ')
+              : 'sonde fraîche, stress < 50 %'
+          }
+          tone={atRisk.length > 0 ? 'danger' : 'positive'}
+        />
       </div>
 
-      <Card title="Bilan hydrique d'une parcelle">
-        {parcels.isLoading && <Spinner />}
-        {parcels.error && <ErrorState error={parcels.error} />}
-        {parcels.data && parcels.data.length === 0 && <EmptyState message="Aucune parcelle disponible." />}
-        {parcels.data && parcels.data.length > 0 && (
-          <div className="space-y-4">
-            <div>
-              <label className="label" htmlFor="parcel">
-                Parcelle
-              </label>
-              <select
-                id="parcel"
-                className="input max-w-sm"
-                value={parcelId}
-                onChange={(e) => setParcelId(e.target.value)}
-              >
-                <option value="">—</option>
-                {parcels.data.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+      {atRisk.length > 0 && (
+        <Notice
+          tone="danger"
+          title={`${atRisk.length} parcelle(s) nécessitent une attention immédiate`}
+        >
+          {atRisk.some((r) => r.sensorStale) && 'Sonde périmée : la dose repose sur le bilan hydrique seul. '}
+          {atRisk.some((r) => (r.stressRatio ?? 0) >= 0.5) && 'Ratio de stress ≥ 50 % du seuil D*. '}
+          Ouvrez l&apos;onglet Planning pour le détail.
+        </Notice>
+      )}
 
-            {balance.isLoading && <Spinner />}
-            {balance.error && <ErrorState error={balance.error} />}
-            {balance.data && (
-              <>
-                <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                  <div>
-                    <dt className="text-xs uppercase text-slate-500">Déficit Dr</dt>
-                    <dd className="text-lg font-semibold">{balance.data.deficitDrMm.toFixed(1)} mm</dd>
+      <Card>
+        <Tabs
+          active={tab}
+          onChange={(id) => setTab(id as typeof tab)}
+          tabs={[
+            { id: 'campagne', label: 'Campagne' },
+            { id: 'planning', label: 'Planning', badge: rows.length },
+            { id: 'bilan', label: 'Bilan hydrique' },
+          ]}
+        >
+          {tab === 'campagne' && (
+            <div className="space-y-5">
+              {agro.isLoading && <Spinner />}
+              {agro.error && <ErrorState error={agro.error} />}
+              {agro.data && (
+                <>
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <Field label="Volume prescrit" value={`${agro.data.originalVolumeM3.toFixed(0)} m³`} />
+                    <Field label="Volume appliqué" value={`${agro.data.appliedVolumeM3.toFixed(0)} m³`} />
+                    <Field label="Économie d'eau" value={`${agro.data.savedVolumeM3.toFixed(0)} m³`} />
+                    <Field label="Taux de couverture" value={`${agro.data.coveragePct.toFixed(1)} %`} />
+                    <Field label="Irrigations" value={String(agro.data.irrigationsCount)} />
+                    <Field label="Dose moyenne" value={`${agro.data.avgDoseMm.toFixed(1)} mm`} />
+                    <Field label="Campagne" value={String(agro.data.campaignYear)} />
+                    <Field
+                      label="Part économisée"
+                      value={
+                        agro.data.originalVolumeM3 > 0
+                          ? `${((agro.data.savedVolumeM3 / agro.data.originalVolumeM3) * 100).toFixed(0)} %`
+                          : '—'
+                      }
+                    />
                   </div>
-                  <div>
-                    <dt className="text-xs uppercase text-slate-500">ETc cumulée</dt>
-                    <dd className="text-lg font-semibold">{balance.data.etcSumMm.toFixed(1)} mm</dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs uppercase text-slate-500">Pluie efficace</dt>
-                    <dd className="text-lg font-semibold">{balance.data.rainPeMm.toFixed(1)} mm</dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs uppercase text-slate-500">Dose cible</dt>
-                    <dd className="text-lg font-semibold text-olive-700">{balance.data.targetMm.toFixed(1)} mm</dd>
-                  </div>
-                </dl>
-
-                {balance.data.dailyDeficitMm.length > 0 && (
-                  <div>
-                    <p className="mb-2 text-xs uppercase text-slate-500">Déficit journalier vs D* ({balance.data.dStarMm} mm)</p>
-                    <div className="flex h-24 items-end gap-1">
-                      {balance.data.dailyDeficitMm.map((value, index) => {
-                        const peak = Math.max(balance.data!.dStarMm, ...balance.data!.dailyDeficitMm, 1)
-                        return (
-                          <div
-                            key={index}
-                            className={`flex-1 rounded-t ${value >= balance.data!.dStarMm ? 'bg-rose-400' : 'bg-olive-400'}`}
-                            style={{ height: `${Math.max(4, (value / peak) * 100)}%` }}
-                            title={`${value.toFixed(1)} mm`}
-                          />
-                        )
-                      })}
+                  {volumeSeries.some((p) => p.value > 0) && (
+                    <div>
+                      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                        Volumes de campagne (m³)
+                      </p>
+                      <BarChart points={volumeSeries} unit="m³" />
                     </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {tab === 'planning' && (
+            <div className="space-y-4">
+              {schedule.isLoading && <Spinner />}
+              {schedule.error && <ErrorState error={schedule.error} />}
+              {rows.length === 0 && !schedule.isLoading && (
+                <EmptyState message="Aucune parcelle à planifier. Créez d'abord une parcelle avec un profil agronomique." />
+              )}
+              {rows.length > 0 && (
+                <DataTable
+                  rows={rows}
+                  columns={columns}
+                  rowKey={(r) => r.parcelId}
+                  pageSize={10}
+                  onRowClick={setSelected}
+                  searchable={(r) => `${r.parcelName ?? ''} ${r.modelCode ?? ''} ${r.status ?? ''}`}
+                  searchPlaceholder="Filtrer par parcelle, modèle, statut…"
+                />
+              )}
+              {selected && (
+                <div className="rounded-xl border border-slate-200 p-4">
+                  <div className="mb-3 flex items-start justify-between gap-3">
+                    <div>
+                      <p className="font-semibold text-slate-900">
+                        {selected.parcelName ?? selected.parcelId}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        modèle {selected.modelCode ?? 'nominal'} · horizon {selected.horizonDays} j
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn-ghost px-2 py-1 text-xs"
+                      onClick={() => setSelected(null)}
+                    >
+                      Fermer
+                    </button>
                   </div>
-                )}
-              </>
-            )}
-          </div>
-        )}
+                  <Gauge
+                    value={selected.deficitDrMm ?? 0}
+                    max={Math.max((selected.dStarMm ?? 20) * 2, selected.deficitDrMm ?? 0)}
+                    threshold={selected.dStarMm ?? undefined}
+                    unit="mm"
+                    label={`Déficit vs D* (${selected.dStarMm ?? '—'} mm)`}
+                  />
+                  <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
+                    <Field label="Dose" value={`${selected.doseMm} mm`} />
+                    <Field
+                      label="Intervalle"
+                      value={`${selected.intervalLowMm} – ${selected.intervalHighMm} mm`}
+                    />
+                    <Field
+                      label="Dose cible"
+                      value={selected.targetMm != null ? `${selected.targetMm} mm` : '—'}
+                    />
+                    <Field label="Statut" value={selected.status ?? '—'} />
+                  </dl>
+                </div>
+              )}
+            </div>
+          )}
+
+          {tab === 'bilan' && (
+            <div className="space-y-4">
+              {parcels.isLoading && <Spinner />}
+              {parcels.error && <ErrorState error={parcels.error} />}
+              {parcels.data && parcels.data.length === 0 && (
+                <EmptyState message="Aucune parcelle disponible." />
+              )}
+              {parcels.data && parcels.data.length > 0 && (
+                <div className="max-w-sm">
+                  <label className="label" htmlFor="bilan-parcel">
+                    Parcelle
+                  </label>
+                  <select
+                    id="bilan-parcel"
+                    className="input"
+                    value={parcelId}
+                    onChange={(event) => setParcelId(event.target.value)}
+                  >
+                    <option value="">— sélectionner —</option>
+                    {parcels.data.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {!parcelId && parcels.data && parcels.data.length > 0 && (
+                <EmptyState message="Choisissez une parcelle pour afficher son bilan hydrique." />
+              )}
+              {balance.isLoading && <Spinner />}
+              {balance.error && <ErrorState error={balance.error} />}
+              {balance.data && (
+                <>
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <Field label="Déficit Dr" value={`${balance.data.deficitDrMm.toFixed(1)} mm`} />
+                    <Field label="ETc cumulée" value={`${balance.data.etcSumMm.toFixed(1)} mm`} />
+                    <Field label="Pluie efficace" value={`${balance.data.rainPeMm.toFixed(1)} mm`} />
+                    <Field label="Dose cible" value={`${balance.data.targetMm.toFixed(1)} mm`} />
+                  </div>
+                  <Gauge
+                    value={balance.data.deficitDrMm}
+                    max={Math.max(balance.data.dStarMm * 2, balance.data.deficitDrMm)}
+                    threshold={balance.data.dStarMm}
+                    unit="mm"
+                    label={`Déficit vs seuil D* (${balance.data.dStarMm} mm)`}
+                  />
+                  {deficitSeries.length > 0 && (
+                    <div>
+                      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                        Déficit journalier vs D* ({balance.data.dStarMm} mm)
+                      </p>
+                      <BarChart points={deficitSeries} threshold={balance.data.dStarMm} />
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+        </Tabs>
       </Card>
 
-      <Card title={`Campagne ${agro.data?.campaignYear ?? new Date().getFullYear()}`}>
-        {agro.isLoading && <Spinner />}
-        {agro.error && <ErrorState error={agro.error} />}
-        {agro.data && (
-          <ul className="space-y-2 text-sm text-slate-700">
-            <li>Irrigations enregistrées : {agro.data.irrigationsCount}</li>
-            <li>Dose moyenne appliquée : {agro.data.avgDoseMm} mm</li>
-            <li>Déficit de consigne : {agro.data.coveragePct} %</li>
-          </ul>
-        )}
-      </Card>
-
-      <Card title="Règles de sécurité">
+      <Card title="Règles de sécurité appliquées">
         {rules.isLoading && <Spinner />}
         {rules.error && <ErrorState error={rules.error} />}
         {rules.data && rules.data.length === 0 && <EmptyState message="Aucune règle paramétrée." />}
         {rules.data && rules.data.length > 0 && (
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
-                <th className="py-2">Règle</th>
-                <th className="py-2">Horizon</th>
-                <th className="py-2">Valeur</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {rules.data.map((rule) => (
-                <tr key={rule.id}>
-                  <td className="py-2 font-medium text-slate-800">{rule.code}</td>
-                  <td className="py-2 text-slate-600">{rule.horizonDays} j</td>
-                  <td className="py-2 text-slate-600">{rule.value}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <>
+            <Notice tone="info">
+              Ces garde-fous sont appliqués côté service avant toute restitution de dose : le front
+              ne peut pas les contourner.
+            </Notice>
+            <DataTable
+              rows={rules.data}
+              rowKey={(r) => r.id}
+              pageSize={10}
+              columns={[
+                {
+                  key: 'code',
+                  header: 'Règle',
+                  render: (r) => <span className="font-medium text-slate-800">{r.code}</span>,
+                },
+                {
+                  key: 'horizon',
+                  header: 'Horizon',
+                  align: 'center',
+                  sortValue: (r) => r.horizonDays,
+                  render: (r) => `${r.horizonDays} j`,
+                },
+                {
+                  key: 'value',
+                  header: 'Valeur',
+                  align: 'right',
+                  sortValue: (r) => r.value,
+                  render: (r) => r.value,
+                },
+              ]}
+            />
+          </>
         )}
       </Card>
     </>

@@ -186,6 +186,22 @@ export interface WaterBalance {
   dailyDeficitMm: number[]
 }
 
+export interface ParcelSchedule {
+  parcelId: string
+  parcelName: string | null
+  horizonDays: number
+  status: string | null
+  doseMm: number
+  intervalLowMm: number
+  intervalHighMm: number
+  deficitDrMm: number | null
+  dStarMm: number | null
+  targetMm: number | null
+  stressRatio: number | null
+  sensorStale: boolean
+  modelCode: string | null
+}
+
 export interface IrrigationApplication {
   id: string
   parcelId: string
@@ -365,6 +381,91 @@ export interface NotificationAlert {
 }
 
 export type SendStatus = 'EN_ATTENTE' | 'ENVOYE' | 'ECHEC' | 'ABANDONNE'
+
+// --- alert-service -------------------------------------------------------
+
+export type AlertStatus = 'OUVERTE' | 'ACQUITTEE' | 'RESOLUE'
+export type Severity = 'INFO' | 'AVERTISSEMENT' | 'CRITIQUE'
+
+export interface AlertView {
+  id: string
+  parcelId: string | null
+  severity: Severity
+  code: string
+  message: string
+  status: AlertStatus
+  raisedAt: string
+  acknowledgedAt: string | null
+  acknowledgedBy: string | null
+}
+
+// --- sensor-service ------------------------------------------------------
+
+export type SensorType = 'CAPACITIVE' | 'TENSIOMETRIQUE' | 'RESISTIVE'
+
+export interface SensorView {
+  id: string
+  parcelId: string
+  serial: string
+  type: string
+  depthCm: number
+  installedAt: string
+  active: boolean
+}
+
+export interface SensorReading {
+  id: number
+  sensorId: string
+  measuredAt: string
+  humidityPct: number
+  temperatureC: number | null
+}
+
+export interface SensorFreshness {
+  sensorId: string
+  serial: string | null
+  lastMeasuredAt: string | null
+  stale: boolean
+  ageHours: number
+  humidityPct: number | null
+  temperatureC: number | null
+}
+
+export interface ParcelFreshness {
+  parcelId: string
+  sensors: SensorFreshness[]
+  mostRecentAgeHours: number
+  anyStale: boolean
+}
+
+// --- weather-service -----------------------------------------------------
+
+export interface Et0Result {
+  id?: number | null
+  stationId: string
+  day: string
+  et0Mm: number
+  source?: string | null
+  [key: string]: unknown
+}
+
+export interface WeatherObservation {
+  id: number | null
+  stationId: string
+  day: string
+  tmeanC: number
+  tmaxC: number
+  tminC: number
+  humidityPct: number
+  windMs: number
+  solarMj: number
+  rainfallMm: number
+  lat: number
+  lon: number
+  elevationM: number
+  createdAt: string | null
+}
+
 
 export interface NotificationSend {
   id: string

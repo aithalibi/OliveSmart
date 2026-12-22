@@ -1,12 +1,14 @@
 import { request } from './client'
 import type {
   AgroIndicators,
+  AlertView,
   ApplicationRequest,
   Calibration,
   Canal,
   CoveragePoint,
   DecisionHumaine,
   Drift,
+  Et0Result,
   Farm,
   FarmRequest,
   IrrigationApplication,
@@ -16,7 +18,9 @@ import type {
   NotificationAlert,
   NotificationSend,
   Parcel,
+  ParcelFreshness,
   ParcelRequest,
+  ParcelSchedule,
   Prediction,
   ProfilRequest,
   ProfilView,
@@ -27,11 +31,14 @@ import type {
   RecommendationTrace,
   Role,
   SafetyRule,
+  SensorReading,
+  SensorView,
   Session,
   Subscription,
   TokenResponse,
   UserView,
   WaterBalance,
+  WeatherObservation,
 } from './types'
 
 export interface LoginPayload {
@@ -140,6 +147,11 @@ export const irrigationApi = {
       `/api/v1/irrigation/parcels/${parcelId}/water-balance${query({ windowDays })}`,
     ),
   safetyRules: () => request<SafetyRule[]>('/api/v1/irrigation/safety-rules'),
+  schedule: (parcelIds: string[], windowDays = 7) => {
+    const params = parcelIds.map((id) => `parcelIds=${encodeURIComponent(id)}`)
+    params.push(`windowDays=${windowDays}`)
+    return request<ParcelSchedule[]>(`/api/v1/irrigation/schedule?${params.join('&')}`)
+  },
 }
 
 export const predictionApi = {
@@ -196,6 +208,37 @@ export const notificationApi = {
     request<NotificationAlert[]>(`/api/v1/notifications${query({ onlyPending })}`),
   sends: (alertId: string) =>
     request<NotificationSend[]>(`/api/v1/notifications/${alertId}/sends`),
+}
+
+export const alertApi = {
+  list: (params: { parcelId?: string; status?: string; severity?: string } = {}) =>
+    request<AlertView[]>(`/api/v1/alerts${query(params)}`),
+  acknowledge: (id: string) => request<AlertView>(`/api/v1/alerts/${id}/acknowledge`, { method: 'POST' }),
+}
+
+export const sensorApi = {
+  list: (parcelId: string) => request<SensorView[]>(`/api/v1/sensors${query({ parcelId })}`),
+  readings: (sensorId: string, from?: string, to?: string) =>
+    request<SensorReading[]>(`/api/v1/sensors/${sensorId}/readings${query({ from, to })}`),
+  freshness: (parcelId: string) =>
+    request<ParcelFreshness>(`/api/v1/sensors/parcels/${parcelId}/freshness`),
+  register: (body: { parcelId: string; serial: string; type: string; depthCm: number }) =>
+    request<SensorView>('/api/v1/sensors', { method: 'POST', body: JSON.stringify(body) }),
+  ingest: (
+    sensorId: string,
+    body: { measuredAt: string; humidityPct: number; temperatureC?: number | null },
+  ) =>
+    request<SensorReading>(`/api/v1/sensors/${sensorId}/readings`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+}
+
+export const weatherApi = {
+  et0: (params: { stationId: string; lat: number; lon: number; elevation: number; from?: string; to?: string }) =>
+    request<Et0Result[]>(`/api/v1/weather/et0${query(params)}`),
+  observations: (params: { stationId: string; from?: string; to?: string }) =>
+    request<WeatherObservation[]>(`/api/v1/weather/observations${query(params)}`),
 }
 
 export type { Session }
