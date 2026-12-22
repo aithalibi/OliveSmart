@@ -33,6 +33,18 @@ final class AccessGuard {
         return isAdmin() || isService() || ownerId.equals(CurrentUser.requireId());
     }
 
+    /** Lecture : le proprietaire, l'admin, les services et l'agronome (via affectation). */
+    static boolean canRead(UUID ownerId) {
+        return canManage(ownerId) || isAgronome();
+    }
+
+    static void requireRead(UUID ownerId) {
+        if (!canRead(ownerId)) {
+            throw new DomainException("FARM_FORBIDDEN",
+                    "Exploitation non accessible a cet utilisateur");
+        }
+    }
+
     static void requireManagement(UUID ownerId) {
         if (!canManage(ownerId)) {
             throw new DomainException("FARM_FORBIDDEN",

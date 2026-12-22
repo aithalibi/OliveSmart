@@ -217,6 +217,8 @@ export interface ApplicationRequest {
   startedAt: string
   durationMin: number
   mmEquivalent: number
+  /** Debit du systeme d'irrigation en m3/h ; le back-end recalcule mmEquivalent depuis cette valeur. */
+  flowM3h: number
 }
 
 export interface SafetyRule {

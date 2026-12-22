@@ -72,6 +72,9 @@ public class ParcelService {
     public List<ParcelView> list(UUID farmId) {
         List<Parcel> found;
         if (farmId != null) {
+            if (!AccessGuard.isAdmin() && !AccessGuard.isService()) {
+                exploitations.requireReadable(farmId);
+            }
             found = parcels.findByFarmIdOrderByCreatedAtDesc(farmId);
         } else if (AccessGuard.isAdmin() || AccessGuard.isService()) {
             found = parcels.findAllByOrderByCreatedAtDesc();
@@ -79,7 +82,7 @@ public class ParcelService {
             found = parcels.findByOwnerIdOrderByCreatedAtDesc(CurrentUser.requireId());
         }
         return found.stream()
-                .filter(p -> AccessGuard.canManage(p.getOwnerId()) || isAssigned(p.getId()))
+                .filter(p -> AccessGuard.canRead(p.getOwnerId()) || isAssigned(p.getId()))
                 .map(p -> ParcelView.of(p, profiles.findByParcelId(p.getId()).orElse(null)))
                 .toList();
     }

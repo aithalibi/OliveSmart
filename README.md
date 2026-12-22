@@ -308,16 +308,27 @@ Toutes les requêtes passent par la passerelle sur **`http://localhost:8080`**.
 ### Authentification
 
 ```bash
-# Inscription
+# Inscription (mot de passe : 10 caracteres minimum, roles obligatoires)
 curl -X POST http://localhost:8080/api/v1/auth/register \
   -H "Content-Type: application/json" \
-  -d '{"email":"agronome@olivesmart.ma","password":"Secret123!","fullName":"Yasmine A."}'
+  -d '{"email":"agronome@olivesmart.ma","password":"Secret123!","fullName":"Yasmine A.","roles":["AGRONOME"]}'
 
 # Connexion → { "accessToken": "...", "refreshToken": "..." }
 curl -X POST http://localhost:8080/api/v1/auth/login \
   -H "Content-Type: application/json" \
   -d '{"email":"agronome@olivesmart.ma","password":"Secret123!"}'
 ```
+
+> Les comptes de demonstration dotes de tous les roles (`ADMIN`, `EXPLOITANT`,
+> `AGRONOME`, `PLANIFICATEUR`, `ML_ENGINEER`) n'existent plus en base.
+> Pour en recreer un et remplir un scenario complet (exploitation, parcelle,
+> sonde, mesure, recommandation), executez :
+>
+> ```powershell
+> powershell -ExecutionPolicy Bypass -File .\scripts\demo-seed.ps1
+> ```
+>
+> Identifiants produits : `demo.prof@olivesmart.ma` / `DemoOLIVE2026!`.
 
 ### Recommandation
 
