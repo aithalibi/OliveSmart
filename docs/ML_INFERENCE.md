@@ -37,9 +37,9 @@ Le worker applique les regles de la cellule 86 du notebook, dans cet ordre :
 
 | Code                     | Effet                                                     |
 |--------------------------|-----------------------------------------------------------|
-| `PLAFOND_DEBIT_SYSTEME`  | dose plafonnee a `9 mm/j`                                 |
-| `PLUIE_PREVUE_DOSE_REDUITE` | pluie >= 15 mm : la dose est ramenee a 0                 |
-| `QUOTA_EAU_ATTEINT`      | quota d'eau epuise : la dose est ramenee a 0               |
+| `PLAFOND_DEBIT_SYSTEME`  | dose plafonnee a `9 mm x horizon`                         |
+| `PLUIE_PREVUE_DOSE_REDUITE` | pluie >= 15 mm : la dose est divisee par 2             |
+| `QUOTA_EAU_ATTEINT`      | quota d'eau depasse : la dose est plafonnee au quota      |
 | `DOSE_NEGLIGEABLE`       | dose < 2 mm : arrondie a 0                                 |
 
 `prediction-service` applique ensuite `DoseBounds.clamp`, qui borne la dose a

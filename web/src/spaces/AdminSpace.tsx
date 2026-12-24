@@ -5,6 +5,7 @@ import { ROLES, type Role } from '../api/types'
 import { useAuth } from '../auth/AuthProvider'
 import { currentUserId } from '../auth/currentUser'
 import { Card, EmptyState, ErrorState, Notice, Spinner } from '../components/ui'
+import { useOwners } from './useOwners'
 
 export function AdminSpace() {
   const queryClient = useQueryClient()
@@ -43,6 +44,7 @@ export function AdminSpace() {
   })
 
   const myRoles = me.data?.roles ?? []
+  const owners = useOwners((farms.data ?? []).map((farm) => farm.ownerId))
 
   function toggleRole(role: Role) {
     if (!userId || changeRoles.isPending) return
@@ -123,7 +125,11 @@ export function AdminSpace() {
                 <tr key={farm.id}>
                   <td className="py-2 font-medium text-slate-800">{farm.name}</td>
                   <td className="py-2 text-slate-600">{farm.region ?? '—'}</td>
-                  <td className="py-2 font-mono text-xs text-slate-500">{farm.ownerId.slice(0, 8)}</td>
+                  <td className="py-2 text-slate-600">
+                    {owners.label(farm.ownerId) ?? (
+                      <span className="font-mono text-xs text-slate-400">{farm.ownerId.slice(0, 8)}…</span>
+                    )}
+                  </td>
                   <td className="py-2 text-slate-600">
                     {new Date(farm.createdAt).toLocaleDateString('fr-FR')}
                   </td>

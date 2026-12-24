@@ -5,7 +5,7 @@ spring:
   application:
     name: farm-service
   datasource:
-    url: ${FARM_DB_URL:jdbc:postgresql://localhost:5433/farmdb}
+    url: ${FARM_DB_URL:jdbc:postgresql://localhost:5432/farmdb}
     username: ${FARM_DB_USER:farm_svc}
     password: ${FARM_DB_PASSWORD:farm_dev_pwd}
   jpa:

@@ -9,12 +9,8 @@ interface NavItem {
 }
 
 const NAV: NavItem[] = [
-  { to: '/', label: 'Tableau de bord', roles: ['EXPLOITANT', 'AGRONOME', 'PLANIFICATEUR', 'ML_ENGINEER', 'ADMIN'] },
   { to: '/exploitant', label: 'Espace exploitant', roles: ['EXPLOITANT', 'ADMIN'] },
-  { to: '/agronome', label: 'Espace agronome', roles: ['AGRONOME', 'ADMIN'] },
-  { to: '/planificateur', label: 'Espace planificateur', roles: ['PLANIFICATEUR', 'ADMIN'] },
   { to: '/admin', label: 'Administration', roles: ['ADMIN'] },
-  { to: '/ml', label: 'Moteur ML', roles: ['ML_ENGINEER', 'ADMIN'] },
 ]
 
 export function AppShell() {
@@ -27,11 +23,13 @@ export function AppShell() {
     <div className="min-h-screen lg:flex">
       <aside className="border-b border-slate-200 bg-white lg:min-h-screen lg:w-64 lg:border-b-0 lg:border-r">
         <div className="flex items-center gap-2 px-5 py-4">
-          <img src="/olive.svg" alt="" className="h-8 w-8" />
-          <div>
-            <p className="text-sm font-semibold text-slate-900">OliveSmart</p>
-            <p className="text-xs text-slate-500">Irrigation oléicole</p>
-          </div>
+          <NavLink to="/" className="flex items-center gap-2" aria-label="Tableau de bord">
+            <img src="/olive.svg" alt="" className="h-8 w-8" />
+            <span>
+              <span className="block text-sm font-semibold text-slate-900">OliveSmart</span>
+              <span className="block text-xs text-slate-500">Irrigation oléicole</span>
+            </span>
+          </NavLink>
         </div>
         <nav className="flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-col lg:overflow-visible">
           {visible.map((item) => (

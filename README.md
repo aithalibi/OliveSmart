@@ -127,10 +127,10 @@ sur le chemin critique de la recommandation.
 | `irrigation-service` | 8089 | **Cœur scientifique** : recommandation, décision, bilan hydrique, garde-fous | `irrigdb` |
 | `ml-inference-service` | 8097 | Worker FastAPI servant les artefacts OLV-3 | — (`bundle.pkl`) |
 | `rabbitmq` | 5672 / 15672 | Bus d'événements : publication et audit des décisions d'irrigation | — (`rabbitmq-data`) |
-| `redis` | 6379 (interne) | Compteurs du limiteur de débit de la passerelle | — (`redis-data`) |
+| `redis` | 6379 (interne) | Réservé (cache partagé), non branché par le code actuel | — (`redis-data`) |
 | `api-gateway` | 8080 | Point d'entrée, routage, validation JWT | — |
 | `web` | 3000 | PWA React (Exploitant / Agronome / Planificateur / Admin / ML) | — |
-| `postgres` | 5432 | Instance unique hébergeant `authdb`, `farmdb`, `irrigdb` | — |
+| `postgres` | 5432 (interne) | Instance unique hébergeant `authdb`, `farmdb`, `irrigdb` | — |
 
 **Rôles applicatifs** : `EXPLOITANT`, `AGRONOME`, `PLANIFICATEUR`, `ML_ENGINEER`, `ADMIN`,
 plus le rôle technique `SERVICE` réservé aux appels inter-services.
@@ -593,6 +593,12 @@ java -jar services/farm-service/target/farm-service-1.0.0.jar              # 808
 java -jar services/irrigation-service/target/irrigation-service-1.0.0.jar  # 8089
 ```
 
+> **Port PostgreSQL.** Le service `postgres` du Compose ne publie aucun port sur l'hôte : ses
+> valeurs par défaut (`localhost:5432`) ne sont donc joignables qu'après avoir exposé le port
+> vous-même, par exemple en ajoutant `ports: ["5432:5432"]` au service `postgres` (ou un fichier
+> d'override local). Sur un poste où PostgreSQL tourne déjà, surchargez plutôt chaque datasource —
+> `AUTH_DB_URL`, `FARM_DB_URL`, `IRRIG_DB_URL` — vers l'hôte et le port réels.
+
 Puis le front :
 
 ```bash
@@ -680,7 +686,7 @@ Réponse :
   "horizonDays": 7,
   "status": "EN_ATTENTE_VALIDATION",
   "modelCode": "olv3-hybride-fao56",
-  "modelVersion": "olv3-step1-42",
+  "modelVersion": "olv3-1.0-seed42",
   "predictionSource": "ML",
   "fallbackReason": null,
   "inputMeasuredAt": "2026-07-15T05:00:00Z",
@@ -709,7 +715,7 @@ Le service calcule `volumeM3` et `mmEquivalent`. La recommandation référencée
 
 ```bash
 curl http://localhost:8080/api/v1/irrigation/model-status -H "Authorization: Bearer $TOKEN"
-# { "workerReachable": true, "modelVersion": "olv3-step1-42",
+# { "workerReachable": true, "modelVersion": "olv3-1.0-seed42",
 #   "featureCount": 32, "activeSource": "ML", "detail": "…" }
 ```
 
@@ -800,7 +806,7 @@ mvn test                                        # tout
 mvn -pl services/irrigation-service test        # un module
 ```
 
-Couverture actuelle des tests unitaires (**103 tests**, tous verts) :
+Couverture actuelle des tests unitaires (**82 tests**, tous verts) :
 
 | Module | Tests |
 |---|---|

@@ -75,7 +75,7 @@ def export(ns: dict, models_dir: Path) -> None:
 
     # 1. Parametres lisibles : tout ce que le service Java a besoin de verifier.
     params = {
-        "version": f"olv3-step1-{ns['SEED']}",
+        "version": f"olv3-1.0-seed{ns['SEED']}",
         "seed": int(ns["SEED"]),
         "horizonDays": int(ns["H_MAIN"]),
         "horizons": [int(h) for h in ns["HORIZONS"]],

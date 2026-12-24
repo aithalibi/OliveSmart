@@ -5,7 +5,7 @@ spring:
   application:
     name: irrigation-service
   datasource:
-    url: ${IRRIG_DB_URL:jdbc:postgresql://localhost:5433/irrigdb}
+    url: ${IRRIG_DB_URL:jdbc:postgresql://localhost:5432/irrigdb}
     username: ${IRRIG_DB_USER:irrig_svc}
     password: ${IRRIG_DB_PASSWORD:irrig_dev_pwd}
   jpa:

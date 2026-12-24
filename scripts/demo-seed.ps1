@@ -73,9 +73,8 @@ if (-not $auth.accessToken) {
     email    = $Email
     password = $Password
     fullName = $FullName
-    roles    = @('EXPLOITANT', 'AGRONOME', 'PLANIFICATEUR', 'ML_ENGINEER', 'ADMIN')
   }
-  Write-Step 'compte cree'
+  Write-Step 'compte cree (role EXPLOITANT par defaut)'
 } else {
   Write-Step 'compte existant reutilise'
 }
