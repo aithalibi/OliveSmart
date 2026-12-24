@@ -72,14 +72,16 @@ Le système est volontairement **résilient par conception** : aucune dépendanc
 - **Sécurité centralisée** — JWT RS256 validé une seule fois à la passerelle, identité propagée
   aux services internes par en-têtes de confiance ; chaque service applique ses propres
   autorisations avec `@EnableMethodSecurity`.
-- **Sept conteneurs seulement** — ni bus de messages, ni annuaire de services : un MVP que
-  l'on peut lire, lancer et comprendre en une commande.
+- **Huit conteneurs seulement** — pas d'annuaire de services, pas de plateforme d'orchestration :
+  un MVP que l'on peut lire, lancer et comprendre en une commande.
+- **Bus d'événements ciblé** — RabbitMQ porte exactement deux événements métier d'audit, hors du
+  chemin critique : une décision ou une irrigation reste valide même broker éteint.
 
 ---
 
 ## Architecture logicielle
 
-Sept conteneurs, un point d'entrée unique.
+Huit conteneurs, un point d'entrée unique.
 
 ```
                      navigateur
@@ -104,6 +106,11 @@ Sept conteneurs, un point d'entrée unique.
                          │        │ ml-inference  8097   │
                          │        │ FastAPI + OLV-3      │
                          │        └──────────────────────┘
+                         │                 │ AMQP (événements d'audit)
+                         │        ┌────────▼─────────────┐
+                         │        │ rabbitmq      5672   │
+                         │        │ console      15672   │
+                         │        └──────────────────────┘
                  ┌───────▼───────────────────────────────┐
                  │ postgres : authdb · farmdb · irrigdb  │
                  └───────────────────────────────────────┘
@@ -119,6 +126,7 @@ sur le chemin critique de la recommandation.
 | `farm-service` | 8083 | Exploitations, parcelles, profil agronomique, affectations, **mesures terrain** | `farmdb` |
 | `irrigation-service` | 8089 | **Cœur scientifique** : recommandation, décision, bilan hydrique, garde-fous | `irrigdb` |
 | `ml-inference-service` | 8097 | Worker FastAPI servant les artefacts OLV-3 | — (`bundle.pkl`) |
+| `rabbitmq` | 5672 / 15672 | Bus d'événements : publication et audit des décisions d'irrigation | — (`rabbitmq-data`) |
 | `api-gateway` | 8080 | Point d'entrée, routage, validation JWT | — |
 | `web` | 3000 | PWA React (Exploitant / Agronome / Planificateur / Admin / ML) | — |
 | `postgres` | 5432 | Instance unique hébergeant `authdb`, `farmdb`, `irrigdb` | — |
@@ -132,10 +140,42 @@ plus le rôle technique `SERVICE` réservé aux appels inter-services.
 |---|---|
 | `common-domain` | FAO-56 Penman-Monteith, `DoseGuardRails`, constantes agronomiques, textures de sol |
 | `common-web` | Gestion d'erreurs RFC 7807, `TraceIdFilter`, filtre d'authentification passerelle |
+| `common-messaging` | Événements métier, topologie RabbitMQ, publication tolérante aux pannes |
 
 Les onze modules hors périmètre (`alert`, `analytics`, `forecast`, `monitoring`, `notification`,
-`prediction`, `report`, `sensor`, `weather`, `discovery-server`, `common-messaging`) ont été
-supprimés du dépôt : le MVP ne conserve que les sept conteneurs décrits ci-dessus.
+`prediction`, `report`, `sensor`, `weather`, `discovery-server`) ont été supprimés du dépôt : le
+MVP ne conserve que les huit conteneurs décrits ci-dessus.
+
+### Bus d'événements
+
+OliveSmart reste majoritairement **synchrone** : le chemin critique (l'exploitant demande une
+dose, il l'obtient) ne passe jamais par le bus. RabbitMQ ne transporte que deux **événements
+d'audit**, publiés *après* la persistance de la transaction métier.
+
+```
+irrigation-service ──publish──▶ olivesmart.events (topic)
+                                     │
+              irrigation.recommandation.validee ──▶ olivesmart.irrigation.decisions
+              irrigation.recommandation.rejetee ──▶     (1 consommateur)
+              irrigation.application.declaree   ──▶ olivesmart.irrigation.applications
+                                                        (1 consommateur)
+```
+
+| Élément | Valeur |
+|---|---|
+| Exchange | `olivesmart.events` (topic, durable) |
+| Routing keys | `irrigation.recommandation.validee` · `irrigation.recommandation.rejetee` · `irrigation.application.declaree` |
+| Files | `olivesmart.irrigation.decisions` · `olivesmart.irrigation.applications` |
+| Sérialisation | JSON (`Jackson2JsonMessageConverter`) — jamais Java serialisé |
+| Console | <http://localhost:15672> (`olive` / `olive_dev_pwd`) |
+
+**Principe de conception** — un broker injoignable ne doit jamais faire échouer un cas d'usage.
+`RabbitEventPublisher` intercepte `RuntimeException`, incrémente un compteur d'échecs et journalise
+un avertissement ; la réponse HTTP reste `200`. Ce comportement est vérifié dans le plan de tests.
+
+**Interrupteur** — `olivesmart.messaging.enabled=false` remplace le publieur par un no-op et
+n'enregistre aucune file. Le service démarre alors sans broker, ce qui protège les tests isolés
+et les exécutions hors ligne.
 
 ---
 
@@ -244,7 +284,8 @@ Détails, contrat HTTP, règles métier et procédure de réentraînement :
 | Technologie | Usage |
 |---|---|
 | PostgreSQL 16 | Trois bases logiques dans une instance unique |
-| Docker Compose | Orchestration des sept conteneurs |
+| RabbitMQ 3.13 | Bus d'événements d'audit (`olivesmart.events`) |
+| Docker Compose | Orchestration des huit conteneurs |
 
 ### Machine Learning
 | Technologie | Usage |
@@ -262,7 +303,8 @@ OliveSmart/
 ├── pom.xml                          # POM parent (Spring Boot 3.3.5, Java 21)
 ├── common/
 │   ├── common-domain/               # Science agronomique pure, sans Spring
-│   └── common-web/                  # Erreurs RFC 7807, trace, sécurité
+│   ├── common-web/                  # Erreurs RFC 7807, trace, sécurité
+│   └── common-messaging/            # Événements + topologie RabbitMQ
 ├── infrastructure/
 │   ├── api-gateway/                 # Spring Cloud Gateway
 │   └── docker/                      # docker-compose + Dockerfile + init SQL
@@ -313,7 +355,8 @@ lance d'une seule commande. Les images sont construites sur place :
 ### `infrastructure/docker/docker-compose.yml`
 
 Extrait des services applicatifs ; le fichier complet déclare aussi `postgres`, `farm-service`,
-`ml-inference-service`, le réseau `olivesmart` et le volume `pg-data`.
+`ml-inference-service`, `rabbitmq`, le réseau `olivesmart` et les volumes `pg-data` et
+`rabbitmq-data`.
 
 ```yaml
 name: olivesmart
@@ -371,6 +414,27 @@ services:
       FARM_SERVICE_URL: http://farm-service:8083
       ML_INFERENCE_URL: http://ml-inference-service:8097
       ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN:-}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USERNAME: olive
+      RABBITMQ_PASSWORD: olive_dev_pwd
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: olivesmart-rabbitmq
+    <<: *app
+    environment:
+      RABBITMQ_DEFAULT_USER: olive
+      RABBITMQ_DEFAULT_PASS: olive_dev_pwd
+    ports:
+      - "15672:15672"          # console de gestion, 5672 reste interne
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
 
   api-gateway:
     <<: *app
@@ -446,9 +510,9 @@ ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]
   `irrigdb` et leurs rôles (`auth_svc`, `farm_svc`, `irrig_svc`) au premier démarrage du volume.
 - **Datasources** — injectées par service via `SPRING_DATASOURCE_URL` dans le compose.
 - **Schémas** — Flyway migre chaque base au démarrage du service.
-- **Santé** — healthchecks sur `postgres` et sur chaque application ; la passerelle et
+- **Santé** — healthchecks sur `postgres`, `rabbitmq` et sur chaque application ; la passerelle et
   `irrigation-service` attendent que leurs dépendances soient saines.
-- **Ordre** — postgres → services → passerelle → nginx.
+- **Ordre** — postgres + rabbitmq → services → passerelle → nginx.
 
 ### Exposition réseau
 
@@ -457,9 +521,10 @@ ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]
 | <http://localhost:3000> | PWA OliveSmart (nginx, qui relaie `/api` vers la passerelle) |
 | <http://localhost:8080> | API Gateway (accès direct, utile pour `curl`) |
 | <http://localhost:8080/actuator/health> | Santé de la passerelle |
+| <http://localhost:15672> | Console RabbitMQ (`olive` / `olive_dev_pwd`) |
 
-`ml-inference-service` (8097) et `postgres` (5432) ne publient **aucun port** sur l'hôte : ils ne
-sont joignables que depuis le réseau Compose.
+`ml-inference-service` (8097), `postgres` (5432) et le port AMQP de `rabbitmq` (5672) ne publient
+**aucun port** sur l'hôte : ils ne sont joignables que depuis le réseau Compose.
 
 ---
 
@@ -482,7 +547,7 @@ cd OliveSmart/infrastructure/docker
 docker compose up -d --build
 ```
 
-C'est la seule commande nécessaire : les sept conteneurs démarrent avec leurs bases créées
+C'est la seule commande nécessaire : les huit conteneurs démarrent avec leurs bases créées
 automatiquement. Le premier build télécharge les dépendances Maven et peut prendre plusieurs
 minutes.
 
@@ -721,12 +786,13 @@ mvn test                                        # tout
 mvn -pl services/irrigation-service test        # un module
 ```
 
-Couverture actuelle des tests unitaires (**73 tests**, tous verts) :
+Couverture actuelle des tests unitaires (**103 tests**, tous verts) :
 
 | Module | Tests |
 |---|---|
-| `common-domain` | 30 |
+| `common-domain` | 34 |
 | `common-web` | 1 |
+| `common-messaging` | 5 |
 | `auth-service` | 4 |
 | `farm-service` | 10 |
 | `irrigation-service` | 28 |

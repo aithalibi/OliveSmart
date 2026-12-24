@@ -28,6 +28,7 @@
     <modules>
         <module>common/common-domain</module>
         <module>common/common-web</module>
+        <module>common/common-messaging</module>
         <module>infrastructure/api-gateway</module>
         <module>services/auth-service</module>
         <module>services/farm-service</module>
@@ -62,6 +63,11 @@
             <dependency>
                 <groupId>ma.olivesmart</groupId>
                 <artifactId>common-web</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>ma.olivesmart</groupId>
+                <artifactId>common-messaging</artifactId>
                 <version>${project.version}</version>
             </dependency>
 

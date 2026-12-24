@@ -1,17 +1,18 @@
-# OliveSmart Maroc - pile MVP : 7 conteneurs.
+# OliveSmart Maroc - pile MVP : 8 conteneurs.
 #
 #   docker compose up -d --build
 #
-# Seuls api-gateway (8080) et web (3000) sont exposes sur l'hote.
-# ml-inference-service reste interne au reseau compose.
+# Seuls api-gateway (8080), web (3000) et la console RabbitMQ (15672) sont
+# exposes sur l'hote. ml-inference-service et AMQP (5672) restent internes.
 #
 #   1. postgres                 base unique, 3 bases logiques (authdb/farmdb/irrigdb)
-#   2. auth-service             identites, JWT RS256, JWKS
-#   3. farm-service             parcelles, mesures meteo/sonde, previsions
-#   4. irrigation-service       recommandation, appel du worker ML, garde-fous
-#   5. ml-inference-service     worker Python OLV-3 (interne)
-#   6. api-gateway              point d'entree REST, validation JWT
-#   7. web                      PWA React servie par nginx
+#   2. rabbitmq                 bus d'evenements metier (exchange `olivesmart.events`)
+#   3. auth-service             identites, JWT RS256, JWKS
+#   4. farm-service             parcelles, mesures meteo/sonde, previsions
+#   5. irrigation-service       recommandation, appel du worker ML, garde-fous
+#   6. ml-inference-service     worker Python OLV-3 (interne)
+#   7. api-gateway              point d'entree REST, validation JWT
+#   8. web                      PWA React servie par nginx
 
 name: olivesmart
 
@@ -47,6 +48,30 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    networks:
+      - olivesmart
+
+  # ---------------------------------------------------------------------------
+  # Bus d'evenements metier : exchange topic unique `olivesmart.events`.
+  # Publie par irrigation-service, consomme par l'auditeur d'evenements.
+  # ---------------------------------------------------------------------------
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: olivesmart-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: olive
+      RABBITMQ_DEFAULT_PASS: olive_dev_pwd
+    ports:
+      - "15672:15672"   # console de gestion (5672 reste interne au reseau)
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
     networks:
       - olivesmart
 
@@ -109,8 +134,14 @@ services:
       FARM_SERVICE_URL: http://farm-service:8083
       ML_INFERENCE_URL: http://ml-inference-service:8097
       ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN:-}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: olive
+      RABBITMQ_PASSWORD: olive_dev_pwd
     depends_on:
       postgres:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
       farm-service:
         condition: service_started
@@ -189,3 +220,4 @@ networks:
 
 volumes:
   pg-data:
+  rabbitmq-data:

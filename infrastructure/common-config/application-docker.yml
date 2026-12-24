@@ -18,6 +18,7 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USER:olive}
     password: ${RABBITMQ_PASSWORD:olive_dev_pwd}
+    connection-timeout: 3s
   data:
     redis:
       host: ${REDIS_HOST:redis}

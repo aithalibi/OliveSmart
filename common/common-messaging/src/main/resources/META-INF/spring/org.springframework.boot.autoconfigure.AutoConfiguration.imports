@@ -1,0 +1,2 @@
+ma.olivesmart.common.messaging.config.RabbitTopologyConfiguration
+ma.olivesmart.common.messaging.config.EventPublisherConfiguration

@@ -15,8 +15,21 @@ spring:
   flyway:
     enabled: true
     baseline-on-migrate: true
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:olive}
+    password: ${RABBITMQ_PASSWORD:olive_dev_pwd}
+    connection-timeout: 3s
+    listener:
+      simple:
+        # Pas de reessai infini : un broker absent ne doit pas bloquer le demarrage.
+        missing-queues-fatal: false
+        default-requeue-rejected: false
 
 olivesmart:
+  messaging:
+    enabled: ${OLIVESMART_MESSAGING_ENABLED:true}
   irrigation:
     model-code: hybrid-h7
     model-version: 1.0.0

@@ -7,6 +7,9 @@ import ma.olivesmart.common.domain.irrigation.IrrigationConstants;
 import ma.olivesmart.common.domain.irrigation.ModeCalcul;
 import ma.olivesmart.common.domain.irrigation.ResultatRegle;
 import ma.olivesmart.common.domain.irrigation.StatutRecommandation;
+import ma.olivesmart.common.messaging.EventPublisher;
+import ma.olivesmart.common.messaging.event.IrrigationApplicationEvent;
+import ma.olivesmart.common.messaging.event.RecommendationDecisionEvent;
 import ma.olivesmart.common.web.security.CurrentUser;
 import ma.olivesmart.irrigation.api.IrrigationDtos.ApplicationRequest;
 import ma.olivesmart.irrigation.api.IrrigationDtos.ApplicationView;
@@ -65,13 +68,15 @@ public class IrrigationService {
     private final ParametreSecuriteRepository parameters;
     private final ParcelPort parcelPort;
     private final List<Predictor> predictors;
+    private final EventPublisher events;
 
     public IrrigationService(SignalCollector signalCollector, DoseCalculator doseCalculator,
                              RecommandationRepository recommendations,
                              IrrigationAppliqueeRepository applications,
                              ParametreSecuriteRepository parameters,
                              ParcelPort parcelPort,
-                             List<Predictor> predictors) {
+                             List<Predictor> predictors,
+                             EventPublisher events) {
         this.signalCollector = signalCollector;
         this.doseCalculator = doseCalculator;
         this.recommendations = recommendations;
@@ -79,6 +84,7 @@ public class IrrigationService {
         this.parameters = parameters;
         this.parcelPort = parcelPort;
         this.predictors = List.copyOf(predictors);
+        this.events = events;
     }
 
     /**
@@ -192,6 +198,17 @@ public class IrrigationService {
         recommandation.decider(CurrentUser.requireId(), request.decision(), request.doseMm(),
                 request.commentaire());
         Recommandation saved = recommendations.save(recommandation);
+
+        // Publie apres persistance : un echec de broker ne remet pas la decision en cause.
+        events.publishRecommendationDecision(new RecommendationDecisionEvent(
+                events.newEventId(),
+                saved.getId(),
+                saved.getParcelId(),
+                saved.getStatut().name(),
+                saved.doseRetenueMm(),
+                saved.getAgronomeId(),
+                saved.getCommentaireDecision(),
+                saved.getDecideLe()));
         return RecommendationView.of(saved);
     }
 
@@ -215,6 +232,18 @@ public class IrrigationService {
                 recommendations.save(r);
             });
         }
+
+        events.publishIrrigationApplication(new IrrigationApplicationEvent(
+                events.newEventId(),
+                saved.getId(),
+                saved.getParcelId(),
+                saved.getRecommandationId(),
+                saved.getDebut(),
+                saved.getDureeMin(),
+                saved.getDebitM3h(),
+                saved.getVolumeM3(),
+                saved.getMmEquivalent(),
+                saved.getDeclareePar()));
         return ApplicationView.of(saved);
     }
 
