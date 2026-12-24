@@ -10,6 +10,9 @@ interface NavItem {
 
 const NAV: NavItem[] = [
   { to: '/exploitant', label: 'Espace exploitant', roles: ['EXPLOITANT', 'ADMIN'] },
+  { to: '/agronome', label: 'Espace agronome', roles: ['AGRONOME', 'ADMIN'] },
+  { to: '/planificateur', label: 'Espace planificateur', roles: ['PLANIFICATEUR', 'ADMIN'] },
+  { to: '/ml', label: 'Moteur ML', roles: ['ML_ENGINEER', 'ADMIN'] },
   { to: '/admin', label: 'Administration', roles: ['ADMIN'] },
 ]
 
