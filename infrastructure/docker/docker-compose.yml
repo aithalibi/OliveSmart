@@ -76,6 +76,27 @@ services:
       - olivesmart
 
   # ---------------------------------------------------------------------------
+  # Cache partage : rate-limiting et compteurs de la passerelle. Spring Data
+  # Redis est embarque dans les JAR (transitif Spring Cloud) : sans ce
+  # conteneur, le healthcheck de api-gateway reste DOWN et nginx sert du 503.
+  # ---------------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: olivesmart-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    networks:
+      - olivesmart
+
+  # ---------------------------------------------------------------------------
   # Identites : inscriptions, JWT RS256, JWKS consomme par la passerelle.
   # ---------------------------------------------------------------------------
   auth-service:
@@ -187,9 +208,15 @@ services:
       AUTH_SERVICE_URL: http://auth-service:8082
       FARM_SERVICE_URL: http://farm-service:8083
       IRRIGATION_SERVICE_URL: http://irrigation-service:8089
+      # Les routes sont resolues par URL directe : sans discovery-server dans
+      # le compose, Eureka ne fait que saturer le pool HTTP de la passerelle.
+      EUREKA_CLIENT_ENABLED: "false"
+      SPRING_CLOUD_DISCOVERY_ENABLED: "false"
     ports:
       - "8080:8080"
     depends_on:
+      redis:
+        condition: service_healthy
       auth-service:
         condition: service_started
       farm-service:
@@ -221,3 +248,4 @@ networks:
 volumes:
   pg-data:
   rabbitmq-data:
+  redis-data:

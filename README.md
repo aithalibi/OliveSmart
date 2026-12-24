@@ -127,6 +127,7 @@ sur le chemin critique de la recommandation.
 | `irrigation-service` | 8089 | **Cœur scientifique** : recommandation, décision, bilan hydrique, garde-fous | `irrigdb` |
 | `ml-inference-service` | 8097 | Worker FastAPI servant les artefacts OLV-3 | — (`bundle.pkl`) |
 | `rabbitmq` | 5672 / 15672 | Bus d'événements : publication et audit des décisions d'irrigation | — (`rabbitmq-data`) |
+| `redis` | 6379 (interne) | Compteurs du limiteur de débit de la passerelle | — (`redis-data`) |
 | `api-gateway` | 8080 | Point d'entrée, routage, validation JWT | — |
 | `web` | 3000 | PWA React (Exploitant / Agronome / Planificateur / Admin / ML) | — |
 | `postgres` | 5432 | Instance unique hébergeant `authdb`, `farmdb`, `irrigdb` | — |
@@ -144,7 +145,7 @@ plus le rôle technique `SERVICE` réservé aux appels inter-services.
 
 Les onze modules hors périmètre (`alert`, `analytics`, `forecast`, `monitoring`, `notification`,
 `prediction`, `report`, `sensor`, `weather`, `discovery-server`) ont été supprimés du dépôt : le
-MVP ne conserve que les huit conteneurs décrits ci-dessus.
+MVP ne conserve que les neuf conteneurs décrits ci-dessus.
 
 ### Bus d'événements
 
@@ -285,7 +286,7 @@ Détails, contrat HTTP, règles métier et procédure de réentraînement :
 |---|---|
 | PostgreSQL 16 | Trois bases logiques dans une instance unique |
 | RabbitMQ 3.13 | Bus d'événements d'audit (`olivesmart.events`) |
-| Docker Compose | Orchestration des huit conteneurs |
+| Docker Compose | Orchestration des neuf conteneurs |
 
 ### Machine Learning
 | Technologie | Usage |
@@ -355,8 +356,8 @@ lance d'une seule commande. Les images sont construites sur place :
 ### `infrastructure/docker/docker-compose.yml`
 
 Extrait des services applicatifs ; le fichier complet déclare aussi `postgres`, `farm-service`,
-`ml-inference-service`, `rabbitmq`, le réseau `olivesmart` et les volumes `pg-data` et
-`rabbitmq-data`.
+`ml-inference-service`, `rabbitmq`, `redis`, le réseau `olivesmart` et les volumes `pg-data`,
+`rabbitmq-data` et `redis-data`.
 
 ```yaml
 name: olivesmart
@@ -436,6 +437,16 @@ services:
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
 
+  redis:
+    image: redis:7-alpine
+    container_name: olivesmart-redis
+    <<: *app
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+
   api-gateway:
     <<: *app
     build:
@@ -451,6 +462,9 @@ services:
       IRRIGATION_SERVICE_URL: http://irrigation-service:8089
     ports:
       - "8080:8080"
+    depends_on:
+      redis:
+        condition: service_healthy
 
   web:
     build:
@@ -547,7 +561,7 @@ cd OliveSmart/infrastructure/docker
 docker compose up -d --build
 ```
 
-C'est la seule commande nécessaire : les huit conteneurs démarrent avec leurs bases créées
+C'est la seule commande nécessaire : les neuf conteneurs démarrent avec leurs bases créées
 automatiquement. Le premier build télécharge les dépendances Maven et peut prendre plusieurs
 minutes.
 
