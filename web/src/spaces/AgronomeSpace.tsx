@@ -1,8 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
-import { alertApi, farmApi, irrigationApi, sensorApi } from '../api/endpoints'
+import { farmApi, irrigationApi, sensorApi } from '../api/endpoints'
 import type {
-  AlertView,
   DecisionHumaine,
   Parcel,
   ParcelSchedule,
@@ -272,7 +271,8 @@ function SensorHealth({ parcels }: { parcels: Parcel[] }) {
                   <div>
                     <p className="font-medium text-slate-800">{sensor.serial ?? sensor.sensorId.slice(0, 8)}</p>
                     <p className="text-xs text-slate-500">
-                      dernière mesure {formatDate(sensor.lastMeasuredAt)} · il y a {sensor.ageHours} h
+                      dernière mesure {formatDate(sensor.measuredAt)} ·{' '}
+                      {sensor.ageHours != null ? `il y a ${sensor.ageHours.toFixed(1)} h` : 'âge inconnu'}
                     </p>
                   </div>
                   <div className="flex items-center gap-4">
@@ -280,12 +280,6 @@ function SensorHealth({ parcels }: { parcels: Parcel[] }) {
                       <p className="text-xs text-slate-500">Humidité</p>
                       <p className="font-semibold text-slate-800">
                         {sensor.humidityPct != null ? `${sensor.humidityPct.toFixed(1)} %` : '—'}
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-xs text-slate-500">Température</p>
-                      <p className="font-semibold text-slate-800">
-                        {sensor.temperatureC != null ? `${sensor.temperatureC.toFixed(1)} °C` : '—'}
                       </p>
                     </div>
                     <span
@@ -321,7 +315,6 @@ export function AgronomeSpace() {
     enabled: !!farms.data && farms.data.length > 0,
   })
   const recos = useQuery({ queryKey: ['recommendations'], queryFn: () => irrigationApi.list() })
-  const alerts = useQuery({ queryKey: ['alerts-all'], queryFn: () => alertApi.list() })
 
   const parcelIds = useMemo(() => (parcels.data ?? []).map((p) => p.id), [parcels.data])
   const schedule = useQuery({
@@ -333,7 +326,6 @@ export function AgronomeSpace() {
   const pending =
     recos.data?.filter((r) => r.status === 'EN_ATTENTE_VALIDATION' || r.status === 'BLOQUEE') ?? []
   const blocked = recos.data?.filter((r) => r.status === 'BLOQUEE') ?? []
-  const openAlerts = alerts.data?.filter((a) => a.status !== 'RESOLUE') ?? []
   const staleParcels = (schedule.data ?? []).filter((s) => s.sensorStale)
 
   const decide = useMutation({
@@ -347,11 +339,6 @@ export function AgronomeSpace() {
       void queryClient.invalidateQueries({ queryKey: ['schedule'] })
     },
     onError: (cause) => setError(cause instanceof Error ? cause.message : 'Décision refusée'),
-  })
-
-  const acknowledge = useMutation({
-    mutationFn: alertApi.acknowledge,
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['alerts-all'] }),
   })
 
   const parcelName = (id: string) => parcels.data?.find((p) => p.id === id)?.name ?? id.slice(0, 8)
@@ -486,44 +473,42 @@ export function AgronomeSpace() {
     },
   ]
 
-  const alertColumns: Column<AlertView>[] = [
-    { key: 'severity', header: 'Gravité', render: (a) => <StatusBadge status={a.severity} /> },
-    {
-      key: 'code',
-      header: 'Code',
-      render: (a) => <span className="font-mono text-xs text-slate-700">{a.code}</span>,
-    },
-    { key: 'message', header: 'Message', render: (a) => <span className="text-slate-600">{a.message}</span> },
+  const alertColumns: Column<Recommendation>[] = [
     {
       key: 'parcel',
       header: 'Parcelle',
+      sortValue: (r) => parcelName(r.parcelId),
+      render: (r) => <span className="font-medium text-slate-800">{parcelName(r.parcelId)}</span>,
+    },
+    {
+      key: 'reason',
+      header: 'Motif du blocage',
+      render: (r) => <span className="text-slate-600">{r.blockReason ?? '—'}</span>,
+    },
+    {
+      key: 'source',
+      header: 'Moteur',
       hideOnMobile: true,
-      render: (a) => (a.parcelId ? parcelName(a.parcelId) : '—'),
+      render: (r) => (
+        <span
+          className={
+            r.predictionSource === 'ML'
+              ? 'badge bg-emerald-100 text-emerald-700'
+              : 'badge bg-amber-100 text-amber-700'
+          }
+        >
+          {r.predictionSource === 'ML' ? 'ML' : 'FAO-56'}
+        </span>
+      ),
     },
     {
       key: 'raised',
-      header: 'Émise le',
+      header: 'Générée le',
       hideOnMobile: true,
-      sortValue: (a) => a.raisedAt,
-      render: (a) => <span className="text-xs text-slate-500">{formatDate(a.raisedAt)}</span>,
+      sortValue: (r) => r.generatedAt,
+      render: (r) => <span className="text-xs text-slate-500">{formatDate(r.generatedAt)}</span>,
     },
-    { key: 'status', header: 'Statut', render: (a) => <StatusBadge status={a.status} /> },
-    {
-      key: 'action',
-      header: '',
-      align: 'right',
-      render: (a) =>
-        a.status === 'OUVERTE' ? (
-          <button
-            type="button"
-            className="btn-ghost px-2 py-1 text-xs"
-            disabled={acknowledge.isPending}
-            onClick={() => acknowledge.mutate(a.id)}
-          >
-            Acquitter
-          </button>
-        ) : null,
-    },
+    { key: 'status', header: 'Statut', render: (r) => <StatusBadge status={r.status} /> },
   ]
 
   return (
@@ -541,7 +526,7 @@ export function AgronomeSpace() {
           onClick={() => {
             void queryClient.invalidateQueries({ queryKey: ['recommendations'] })
             void queryClient.invalidateQueries({ queryKey: ['schedule'] })
-            void queryClient.invalidateQueries({ queryKey: ['alerts-all'] })
+            void queryClient.invalidateQueries({ queryKey: ['schedule'] })
           }}
         >
           Rafraîchir
@@ -569,9 +554,9 @@ export function AgronomeSpace() {
         />
         <Stat
           label="Alertes ouvertes"
-          value={openAlerts.length}
-          hint="Exploitation & qualité"
-          tone={openAlerts.length > 0 ? 'danger' : 'positive'}
+          value={blocked.length}
+          hint="Recommandations sous garde-fou"
+          tone={blocked.length > 0 ? 'danger' : 'positive'}
         />
       </div>
 
@@ -582,7 +567,7 @@ export function AgronomeSpace() {
           tabs={[
             { id: 'validation', label: 'File de validation', badge: pending.length },
             { id: 'parcelles', label: 'Planning parcelles', badge: schedule.data?.length ?? 0 },
-            { id: 'alertes', label: 'Alertes', badge: openAlerts.length },
+            { id: 'alertes', label: 'Blocages', badge: blocked.length },
             { id: 'sondes', label: 'Santé des sondes', badge: staleParcels.length },
           ]}
         >
@@ -627,16 +612,19 @@ export function AgronomeSpace() {
 
           {tab === 'alertes' && (
             <>
-              {alerts.isLoading && <Spinner />}
-              {alerts.error && <ErrorState error={alerts.error} />}
-              {alerts.data && alerts.data.length === 0 && <EmptyState message="Aucune alerte enregistrée." />}
-              {alerts.data && alerts.data.length > 0 && (
+              {recos.isLoading && <Spinner />}
+              {recos.error && <ErrorState error={recos.error} />}
+              {blocked.length === 0 && (
+                <EmptyState message="Aucune recommandation bloquée par les garde-fous." />
+              )}
+              {blocked.length > 0 && (
                 <DataTable
-                  rows={alerts.data}
+                  rows={blocked}
                   columns={alertColumns}
-                  rowKey={(a) => a.id}
-                  searchable={(a) => `${a.code} ${a.message} ${a.severity}`}
-                  searchPlaceholder="Filtrer les alertes…"
+                  rowKey={(r) => r.id}
+                  searchable={(r) => `${parcelName(r.parcelId)} ${r.blockReason ?? ''}`}
+                  searchPlaceholder="Filtrer les blocages…"
+                  onRowClick={(r) => setDetail(r)}
                 />
               )}
             </>

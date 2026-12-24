@@ -4,10 +4,6 @@ server:
 spring:
   application:
     name: api-gateway
-  data:
-    redis:
-      host: localhost
-      port: 6379
   cloud:
     gateway:
       default-filters:
@@ -23,57 +19,21 @@ spring:
         response-timeout: 20s
       routes:
         - id: auth-service
-          uri: lb://auth-service
+          uri: ${AUTH_SERVICE_URL:http://localhost:8082}
           predicates:
             - Path=/api/v1/auth/**
         - id: farm-service
-          uri: lb://farm-service
+          uri: ${FARM_SERVICE_URL:http://localhost:8083}
           predicates:
-            - Path=/api/v1/farms/**,/api/v1/parcels/**
-        - id: weather-service
-          uri: lb://weather-service
-          predicates:
-            - Path=/api/v1/weather/**
-        - id: forecast-service
-          uri: lb://forecast-service
-          predicates:
-            - Path=/api/v1/forecasts/**
-        - id: sensor-service
-          uri: lb://sensor-service
-          predicates:
-            - Path=/api/v1/sensors/**,/api/v1/readings/**
+            - Path=/api/v1/farms/**,/api/v1/parcels/**,/api/v1/weather/**,/api/v1/forecasts/**,/api/v1/sensors/**,/api/v1/readings/**
         - id: irrigation-service
-          uri: lb://irrigation-service
+          uri: ${IRRIGATION_SERVICE_URL:http://localhost:8089}
           predicates:
             - Path=/api/v1/irrigation/**
-        - id: prediction-service
-          uri: lb://prediction-service
-          predicates:
-            - Path=/api/v1/predictions/**,/api/v1/models/**,/api/v1/calibrations/**
-        - id: analytics-service
-          uri: lb://analytics-service
-          predicates:
-            - Path=/api/v1/analytics/**
-        - id: notification-service
-          uri: lb://notification-service
-          predicates:
-            - Path=/api/v1/notifications/**
-        - id: alert-service
-          uri: lb://alert-service
-          predicates:
-            - Path=/api/v1/alerts/**
-        - id: monitoring-service
-          uri: lb://monitoring-service
-          predicates:
-            - Path=/api/v1/monitoring/**
-        - id: report-service
-          uri: lb://report-service
-          predicates:
-            - Path=/api/v1/reports/**
 
 olivesmart:
   gateway:
-    jwks-uri: http://localhost:8082/api/v1/auth/.well-known/jwks.json
+    jwks-uri: ${AUTH_SERVICE_URL:http://localhost:8082}/api/v1/auth/.well-known/jwks.json
     public-paths:
       - /api/v1/auth/login
       - /api/v1/auth/register
@@ -82,13 +42,6 @@ olivesmart:
       - /actuator/**
       - /v3/api-docs/**
       - /swagger-ui/**
-
-eureka:
-  client:
-    service-url:
-      defaultZone: http://localhost:8761/eureka/
-  instance:
-    prefer-ip-address: true
 
 management:
   endpoints:

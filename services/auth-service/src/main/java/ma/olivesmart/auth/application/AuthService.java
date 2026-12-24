@@ -22,11 +22,35 @@ public class AuthService {
     private final UserRepository repository;
     private final PasswordEncoder passwordEncoder;
     private final JwtIssuer jwtIssuer;
+    private final Set<Role> selfRegistrationRoles;
 
-    public AuthService(UserRepository repository, PasswordEncoder passwordEncoder, JwtIssuer jwtIssuer) {
+    public AuthService(UserRepository repository, PasswordEncoder passwordEncoder, JwtIssuer jwtIssuer,
+                       org.springframework.core.env.Environment environment) {
         this.repository = repository;
         this.passwordEncoder = passwordEncoder;
         this.jwtIssuer = jwtIssuer;
+        this.selfRegistrationRoles = parseRoles(
+                environment.getProperty("olivesmart.auth.self-registration-roles", "EXPLOITANT"));
+    }
+
+    /** Un compte cree sans administration ne recoit que les roles ouverts a l'auto-inscription. */
+    private static Set<Role> parseRoles(String raw) {
+        EnumSet<Role> parsed = EnumSet.noneOf(Role.class);
+        for (String part : raw.split(",")) {
+            String name = part.trim();
+            if (name.isEmpty()) {
+                continue;
+            }
+            try {
+                parsed.add(Role.valueOf(name));
+            } catch (IllegalArgumentException ignored) {
+                // Role inconnu : ignore, la liste de configuration fait foi.
+            }
+        }
+        if (parsed.isEmpty()) {
+            parsed.add(Role.EXPLOITANT);
+        }
+        return java.util.Collections.unmodifiableSet(parsed);
     }
 
     @Transactional
@@ -40,7 +64,7 @@ public class AuthService {
                 email,
                 passwordEncoder.encode(request.password()),
                 request.fullName().trim(),
-                EnumSet.copyOf(request.roles()));
+                EnumSet.copyOf(selfRegistrationRoles));
         repository.save(user);
         return issue(user);
     }
@@ -87,6 +111,13 @@ public class AuthService {
 
     @Transactional(readOnly = true)
     public AuthDtos.UserView find(UUID userId) {
+        UUID caller = ma.olivesmart.common.web.security.CurrentUser.requireId();
+        boolean privileged = ma.olivesmart.common.web.security.CurrentUser.hasRole("ADMIN")
+                || ma.olivesmart.common.web.security.CurrentUser.hasRole("SERVICE");
+        if (!privileged && !userId.equals(caller)) {
+            throw new DomainException("AUTH_FORBIDDEN",
+                    "Un utilisateur ne peut consulter que son propre profil");
+        }
         return repository.findById(userId)
                 .map(AuthService::toView)
                 .orElseThrow(() -> new DomainException("AUTH_USER_NOT_FOUND", "Utilisateur inconnu : " + userId));

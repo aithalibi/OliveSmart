@@ -11,6 +11,7 @@ import ma.olivesmart.common.web.security.CurrentUser;
 import ma.olivesmart.irrigation.api.IrrigationDtos.ApplicationRequest;
 import ma.olivesmart.irrigation.api.IrrigationDtos.ApplicationView;
 import ma.olivesmart.irrigation.api.IrrigationDtos.DecisionRequest;
+import ma.olivesmart.irrigation.api.IrrigationDtos.ModelStatusView;
 import ma.olivesmart.irrigation.api.IrrigationDtos.ParcelScheduleView;
 import ma.olivesmart.irrigation.api.IrrigationDtos.RecommendationRequest;
 import ma.olivesmart.irrigation.api.IrrigationDtos.RecommendationTraceView;
@@ -62,7 +63,6 @@ public class IrrigationService {
     private final RecommandationRepository recommendations;
     private final IrrigationAppliqueeRepository applications;
     private final ParametreSecuriteRepository parameters;
-    private final IrrigationEventPublisher publisher;
     private final ParcelPort parcelPort;
     private final List<Predictor> predictors;
 
@@ -70,14 +70,13 @@ public class IrrigationService {
                              RecommandationRepository recommendations,
                              IrrigationAppliqueeRepository applications,
                              ParametreSecuriteRepository parameters,
-                             IrrigationEventPublisher publisher, ParcelPort parcelPort,
+                             ParcelPort parcelPort,
                              List<Predictor> predictors) {
         this.signalCollector = signalCollector;
         this.doseCalculator = doseCalculator;
         this.recommendations = recommendations;
         this.applications = applications;
         this.parameters = parameters;
-        this.publisher = publisher;
         this.parcelPort = parcelPort;
         this.predictors = List.copyOf(predictors);
     }
@@ -111,6 +110,12 @@ public class IrrigationService {
                 computation.intervalHigh(), predictor.code(), predictor.version(), modeCalcul,
                 !signals.isDegraded(), inputTrace(signals, computation), appliedRules);
 
+        boolean fromMl = predictor instanceof MlPredictor ml
+                && ml.lastPrediction().isPresent();
+        recommandation.tracerPrediction(fromMl ? "ML" : "FAO_FALLBACK",
+                fromMl ? null : "Worker ML indisponible ou sans dose exploitable",
+                signals.probe().measuredAt());
+
         int probeMaxAge = parameterValue(CodeRegleSecurite.SONDE_PERIMEE, horizon,
                 IrrigationConstants.PROBE_MAX_AGE_DAYS);
         boolean probeBlocking = signals.sensorStale() || probeAgeDays(signals) > probeMaxAge;
@@ -134,13 +139,6 @@ public class IrrigationService {
             recommandation.bloquer("Sonde perimee : age superieur a " + probeMaxAge + " jour(s)");
         }
         Recommandation saved = recommendations.save(recommandation);
-
-        publisher.recommendationGenerated(saved, correlationId);
-        if (saved.getStatut() == StatutRecommandation.BLOQUEE) {
-            publisher.probeStale(parcelId, null, probeAgeDays(signals), correlationId);
-        } else {
-            publisher.recommendationAwaitingValidation(saved, agronomistId(parcelId), correlationId);
-        }
         return RecommendationView.of(saved);
     }
 
@@ -194,7 +192,6 @@ public class IrrigationService {
         recommandation.decider(CurrentUser.requireId(), request.decision(), request.doseMm(),
                 request.commentaire());
         Recommandation saved = recommendations.save(recommandation);
-        publisher.recommendationDecided(saved, correlationId);
         return RecommendationView.of(saved);
     }
 
@@ -218,7 +215,6 @@ public class IrrigationService {
                 recommendations.save(r);
             });
         }
-        publisher.irrigationApplied(saved, correlationId);
         return ApplicationView.of(saved);
     }
 
@@ -420,8 +416,33 @@ public class IrrigationService {
         return ChronoUnit.DAYS.between(probe.measuredAt(), Instant.now());
     }
 
-    private Predictor selectPredictor(int horizonDays) {
-        return predictors.stream()
+    /**
+     * Etat du worker ML pour la supervision : joignabilite et version servie.
+     *
+     * @return etat agrege du modele
+     */
+    @Transactional(readOnly = true)
+    public ModelStatusView modelStatus() {
+        for (Predictor predictor : predictors) {
+            if (predictor instanceof MlPredictor ml) {
+                var health = ml.health();
+                if (health.isEmpty()) {
+                    return new ModelStatusView(false, null, 0, "FAO_FALLBACK",
+                            "Worker ML injoignable : repli sur le bilan hydrique FAO-56");
+                }
+                var body = health.get();
+                int featureCount = body.get("features") instanceof Number n ? n.intValue() : 0;
+                return new ModelStatusView(true,
+                        body.get("modelVersion") == null ? null
+                                : String.valueOf(body.get("modelVersion")),
+                        featureCount, "ML", "Worker ML operationnel");
+            }
+        }
+        return new ModelStatusView(false, null, 0, "FAO_FALLBACK",
+                "Aucun predicteur ML configure");
+    }
+
+    private Predictor selectPredictor(int horizonDays) {        return predictors.stream()
                 .filter(p -> p instanceof MlPredictor)
                 .filter(p -> p.supports(horizonDays))
                 .findFirst()

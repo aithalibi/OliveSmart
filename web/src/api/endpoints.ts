@@ -1,31 +1,18 @@
 import { request } from './client'
 import type {
-  AgroIndicators,
-  AlertView,
   ApplicationRequest,
-  Calibration,
-  Canal,
-  CoveragePoint,
   DecisionHumaine,
-  Drift,
-  Et0Result,
   Farm,
   FarmRequest,
+  ForecastView,
   IrrigationApplication,
-  InferenceStatus,
-  Model,
-  ModelVersion,
-  NotificationAlert,
-  NotificationSend,
+  ModelStatus,
   Parcel,
   ParcelFreshness,
   ParcelRequest,
   ParcelSchedule,
-  Prediction,
   ProfilRequest,
   ProfilView,
-  Quality,
-  QualityAlert,
   Recommendation,
   RecommendationStatus,
   RecommendationTrace,
@@ -34,11 +21,11 @@ import type {
   SensorReading,
   SensorView,
   Session,
-  Subscription,
   TokenResponse,
   UserView,
   WaterBalance,
-  WeatherObservation,
+  WeatherObservationRequest,
+  WeatherObservationView,
 } from './types'
 
 export interface LoginPayload {
@@ -48,7 +35,6 @@ export interface LoginPayload {
 
 export interface RegisterPayload extends LoginPayload {
   fullName: string
-  roles: Role[]
 }
 
 const query = (params: Record<string, string | number | boolean | undefined | null>): string => {
@@ -69,6 +55,8 @@ export const authApi = {
       body: JSON.stringify(body),
       anonymous: true,
     }),
+  // L'auto-inscription n'attribue que le role EXPLOITANT : les autres roles
+  // passent obligatoirement par un administrateur.
   register: (body: RegisterPayload) =>
     request<TokenResponse>('/api/v1/auth/register', {
       method: 'POST',
@@ -147,6 +135,7 @@ export const irrigationApi = {
       `/api/v1/irrigation/parcels/${parcelId}/water-balance${query({ windowDays })}`,
     ),
   safetyRules: () => request<SafetyRule[]>('/api/v1/irrigation/safety-rules'),
+  modelStatus: () => request<ModelStatus>('/api/v1/irrigation/model-status'),
   schedule: (parcelIds: string[], windowDays = 7) => {
     const params = parcelIds.map((id) => `parcelIds=${encodeURIComponent(id)}`)
     params.push(`windowDays=${windowDays}`)
@@ -154,72 +143,9 @@ export const irrigationApi = {
   },
 }
 
-export const predictionApi = {
-  predict: (parcelId: string, horizonDays = 7) =>
-    request<Prediction>('/api/v1/predictions', {
-      method: 'POST',
-      body: JSON.stringify({ parcelId, horizonDays }),
-    }),
-  predictions: (parcelId?: string) =>
-    request<Prediction[]>(`/api/v1/predictions${query({ parcelId })}`),
-  models: () => request<Model[]>('/api/v1/models'),
-  inferenceStatus: () => request<InferenceStatus>('/api/v1/models/inference'),
-  versions: (code: string) => request<ModelVersion[]>(`/api/v1/models/${code}/versions`),
-  promote: (code: string, version: string) =>
-    request<ModelVersion>(`/api/v1/models/${code}/versions/${version}/promote`, {
-      method: 'POST',
-    }),
-  archive: (code: string, version: string) =>
-    request<ModelVersion>(`/api/v1/models/${code}/versions/${version}/archive`, {
-      method: 'POST',
-    }),
-  calibrations: (modelCode?: string) =>
-    request<Calibration[]>(`/api/v1/calibrations${query({ modelCode })}`),
-}
-
-export const analyticsApi = {
-  quality: (modelCode?: string) =>
-    request<Quality>(`/api/v1/analytics/quality${query({ modelCode })}`),
-  coverage: (modelCode?: string) =>
-    request<CoveragePoint[]>(`/api/v1/analytics/coverage/timeseries${query({ modelCode })}`),
-  drift: (modelCode?: string) => request<Drift>(`/api/v1/analytics/drift${query({ modelCode })}`),
-  alerts: (onlyOpen = false) =>
-    request<QualityAlert[]>(`/api/v1/analytics/alerts${query({ onlyOpen })}`),
-  resolveAlert: (id: string) =>
-    request<QualityAlert>(`/api/v1/analytics/alerts/${id}/resolve`, { method: 'POST' }),
-  evaluate: (modelCode: string, modelVersion?: string) =>
-    request<QualityAlert[]>(`/api/v1/analytics/evaluate${query({ modelCode, modelVersion })}`, {
-      method: 'POST',
-    }),
-  agroIndicators: (campaignYear?: number) =>
-    request<AgroIndicators>(`/api/v1/analytics/agro-indicators${query({ campaignYear })}`),
-}
-
-export const notificationApi = {
-  subscriptions: () => request<Subscription[]>('/api/v1/notifications/subscriptions'),
-  subscribe: (body: { type: string; canal: Canal; adresse: string }) =>
-    request<Subscription>('/api/v1/notifications/subscriptions', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
-  unsubscribe: (id: string) =>
-    request<Subscription>(`/api/v1/notifications/subscriptions/${id}`, { method: 'DELETE' }),
-  alerts: (onlyPending = false) =>
-    request<NotificationAlert[]>(`/api/v1/notifications${query({ onlyPending })}`),
-  sends: (alertId: string) =>
-    request<NotificationSend[]>(`/api/v1/notifications/${alertId}/sends`),
-}
-
-export const alertApi = {
-  list: (params: { parcelId?: string; status?: string; severity?: string } = {}) =>
-    request<AlertView[]>(`/api/v1/alerts${query(params)}`),
-  acknowledge: (id: string) => request<AlertView>(`/api/v1/alerts/${id}/acknowledge`, { method: 'POST' }),
-}
-
+// Sondes et meteo sont servies par farm-service depuis le MVP.
 export const sensorApi = {
-  list: (parcelId: string) => request<SensorView[]>(`/api/v1/sensors${query({ parcelId })}`),
-  readings: (sensorId: string, from?: string, to?: string) =>
-    request<SensorReading[]>(`/api/v1/sensors/${sensorId}/readings${query({ from, to })}`),
+  list: (parcelId: string) => request<SensorView[]>(`/api/v1/sensors/parcels/${parcelId}`),
   freshness: (parcelId: string) =>
     request<ParcelFreshness>(`/api/v1/sensors/parcels/${parcelId}/freshness`),
   register: (body: { parcelId: string; serial: string; type: string; depthCm: number }) =>
@@ -232,13 +158,27 @@ export const sensorApi = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  readings: (parcelId: string) =>
+    request<SensorReading[]>(`/api/v1/readings${query({ parcelId })}`),
 }
 
 export const weatherApi = {
-  et0: (params: { stationId: string; lat: number; lon: number; elevation: number; from?: string; to?: string }) =>
-    request<Et0Result[]>(`/api/v1/weather/et0${query(params)}`),
-  observations: (params: { stationId: string; from?: string; to?: string }) =>
-    request<WeatherObservation[]>(`/api/v1/weather/observations${query(params)}`),
+  observations: (parcelId: string, days = 14) =>
+    request<WeatherObservationView[]>(
+      `/api/v1/weather/parcels/${parcelId}/observations${query({ days })}`,
+    ),
+  saveObservation: (parcelId: string, body: WeatherObservationRequest) =>
+    request<WeatherObservationView>(`/api/v1/weather/parcels/${parcelId}/observations`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+}
+
+export const forecastApi = {
+  forecast: (parcelId: string, horizonDays = 7) =>
+    request<ForecastView>(
+      `/api/v1/forecasts/parcels/${parcelId}${query({ horizonDays })}`,
+    ),
 }
 
 export type { Session }

@@ -1,40 +1,28 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { authApi, farmApi, notificationApi } from '../api/endpoints'
-import { CANAUX, ROLES, type Canal, type Role } from '../api/types'
+import { authApi, farmApi } from '../api/endpoints'
+import { ROLES, type Role } from '../api/types'
 import { useAuth } from '../auth/AuthProvider'
 import { currentUserId } from '../auth/currentUser'
-import { Card, EmptyState, ErrorState, Spinner, StatusBadge } from '../components/ui'
+import { Card, EmptyState, ErrorState, Notice, Spinner } from '../components/ui'
 
 export function AdminSpace() {
   const queryClient = useQueryClient()
-  const { session, hasRole } = useAuth()
+  const { session, hasRole, refreshSession } = useAuth()
   const isAdmin = hasRole('ADMIN')
   const userId = session?.userId ?? currentUserId()
   const [farmName, setFarmName] = useState('')
   const [region, setRegion] = useState('Meknès')
   const [error, setError] = useState<string | null>(null)
-  const [subscriptionType, setSubscriptionType] = useState('IRRIGATION_DUE')
-  const [canal, setCanal] = useState<Canal>('EMAIL')
-  const [adresse, setAdresse] = useState('')
 
   const farms = useQuery({ queryKey: ['farms'], queryFn: farmApi.list })
   const me = useQuery({
     queryKey: ['auth-user', userId],
     queryFn: () => authApi.user(userId!),
-    enabled: !!userId && isAdmin,
+    enabled: !!userId,
   })
-  const subscriptions = useQuery({
-    queryKey: ['subscriptions'],
-    queryFn: notificationApi.subscriptions,
-  })
-  const notifications = useQuery({
-    queryKey: ['notifications'],
-    queryFn: () => notificationApi.alerts(false),
-  })
-
   const createFarm = useMutation({
-    mutationFn: () => farmApi.create({ name: farmName, region, ownerId: userId }),
+    mutationFn: () => farmApi.create({ name: farmName, region, ownerId: isAdmin ? userId : null }),
     onSuccess: () => {
       setFarmName('')
       setError(null)
@@ -45,22 +33,13 @@ export function AdminSpace() {
 
   const changeRoles = useMutation({
     mutationFn: (roles: Role[]) => authApi.changeRoles(userId!, roles),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['auth-user', userId] }),
-    onError: (cause) => setError(cause instanceof Error ? cause.message : 'Mise à jour impossible'),
-  })
-
-  const subscribe = useMutation({
-    mutationFn: () => notificationApi.subscribe({ type: subscriptionType, canal, adresse }),
-    onSuccess: () => {
-      setAdresse('')
-      void queryClient.invalidateQueries({ queryKey: ['subscriptions'] })
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['auth-user', userId] })
+      // Le jeton porte les roles : il faut en emettre un nouveau pour que
+      // les menus et gardes de route suivent immediatement.
+      await refreshSession()
     },
-    onError: (cause) => setError(cause instanceof Error ? cause.message : 'Abonnement refusé'),
-  })
-
-  const unsubscribe = useMutation({
-    mutationFn: notificationApi.unsubscribe,
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['subscriptions'] }),
+    onError: (cause) => setError(cause instanceof Error ? cause.message : 'Mise à jour impossible'),
   })
 
   const myRoles = me.data?.roles ?? []
@@ -78,11 +57,19 @@ export function AdminSpace() {
       <div>
         <h1 className="text-xl font-semibold text-slate-900">Administration</h1>
         <p className="text-sm text-slate-500">
-          Exploitations, rôles du compte et abonnements aux notifications.
+          Exploitations et rôles du compte.
         </p>
       </div>
 
+      {error && <Notice tone="danger">{error}</Notice>}
+
       <Card title="Créer une exploitation">
+        {!isAdmin && (
+          <p className="mb-3 text-sm text-slate-500">
+            Votre exploitation principale. Vous pouvez en créer plusieurs si vous gérez
+            plusieurs domaines.
+          </p>
+        )}
         <form
           className="grid gap-4 sm:grid-cols-3"
           onSubmit={(e) => {
@@ -185,116 +172,6 @@ export function AdminSpace() {
         )}
       </Card>
 
-      <Card title="Abonnements aux notifications">
-        {subscriptions.isLoading && <Spinner />}
-        {subscriptions.error && <ErrorState error={subscriptions.error} />}
-        {subscriptions.data && subscriptions.data.length === 0 && (
-          <EmptyState message="Aucun abonnement." />
-        )}
-        {subscriptions.data && subscriptions.data.length > 0 && (
-          <ul className="divide-y divide-slate-100">
-            {subscriptions.data.map((subscription) => (
-              <li key={subscription.id} className="flex items-center justify-between gap-3 py-3 text-sm">
-                <div>
-                  <p className="font-medium text-slate-800">
-                    {subscription.type} · {subscription.canal}
-                  </p>
-                  <p className="text-slate-500">{subscription.adresse}</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <StatusBadge status={subscription.actif ? 'ACTIVE' : 'ARCHIVED'} />
-                  <button
-                    type="button"
-                    className="btn-ghost"
-                    disabled={unsubscribe.isPending}
-                    onClick={() => unsubscribe.mutate(subscription.id)}
-                  >
-                    Désactiver
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-
-        <form
-          className="mt-4 grid items-end gap-3 border-t border-slate-100 pt-4 sm:grid-cols-4"
-          onSubmit={(e) => {
-            e.preventDefault()
-            setError(null)
-            subscribe.mutate()
-          }}
-        >
-          <div>
-            <label className="label" htmlFor="sub-type">
-              Type d&apos;alerte
-            </label>
-            <input
-              id="sub-type"
-              className="input"
-              value={subscriptionType}
-              onChange={(e) => setSubscriptionType(e.target.value)}
-              required
-            />
-          </div>
-          <div>
-            <label className="label" htmlFor="sub-canal">
-              Canal
-            </label>
-            <select
-              id="sub-canal"
-              className="input"
-              value={canal}
-              onChange={(e) => setCanal(e.target.value as Canal)}
-            >
-              {CANAUX.map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="label" htmlFor="sub-adresse">
-              Adresse
-            </label>
-            <input
-              id="sub-adresse"
-              className="input"
-              value={adresse}
-              onChange={(e) => setAdresse(e.target.value)}
-              required
-            />
-          </div>
-          <button type="submit" className="btn-primary" disabled={subscribe.isPending}>
-            S&apos;abonner
-          </button>
-        </form>
-        {error && <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
-      </Card>
-
-      <Card title="Notifications récentes">
-        {notifications.isLoading && <Spinner />}
-        {notifications.error && <ErrorState error={notifications.error} />}
-        {notifications.data && notifications.data.length === 0 && (
-          <EmptyState message="Aucune notification." />
-        )}
-        {notifications.data && notifications.data.length > 0 && (
-          <ul className="divide-y divide-slate-100">
-            {notifications.data.map((alert) => (
-              <li key={alert.id} className="py-3 text-sm">
-                <p className="font-medium text-slate-800">
-                  {alert.title}{' '}
-                  <span className="text-xs text-slate-500">
-                    ({alert.sentCount} envoyées, {alert.failedCount} échecs)
-                  </span>
-                </p>
-                <p className="text-slate-500">{alert.message}</p>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
     </>
   )
 }

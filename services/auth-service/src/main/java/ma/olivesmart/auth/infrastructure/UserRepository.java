@@ -1,5 +1,6 @@
 package ma.olivesmart.auth.infrastructure;
 
+import ma.olivesmart.auth.domain.Role;
 import ma.olivesmart.auth.domain.UserAccount;
 import org.springframework.data.jpa.repository.JpaRepository;
 
@@ -11,4 +12,6 @@ public interface UserRepository extends JpaRepository<UserAccount, UUID> {
     Optional<UserAccount> findByEmailIgnoreCase(String email);
 
     boolean existsByEmailIgnoreCase(String email);
+
+    boolean existsByRolesContaining(Role role);
 }

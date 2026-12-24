@@ -94,7 +94,7 @@ public class HttpSensorAdapter implements SensorPort {
             return null;
         }
         for (JsonNode sensor : sensors) {
-            String value = sensor.path("lastMeasuredAt").asText(null);
+            String value = sensor.path("measuredAt").asText(null);
             if (value == null) {
                 continue;
             }
@@ -119,7 +119,7 @@ public class HttpSensorAdapter implements SensorPort {
             return null;
         }
         for (JsonNode sensor : sensors) {
-            String value = sensor.path("lastMeasuredAt").asText(null);
+            String value = sensor.path("measuredAt").asText(null);
             if (value == null) {
                 continue;
             }

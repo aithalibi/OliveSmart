@@ -1,133 +1,110 @@
 package ma.olivesmart.irrigation.application.predictor;
 
-import java.time.Duration;
-import java.util.LinkedHashMap;
-import java.util.Map;
+import java.util.List;
+import java.util.Optional;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import ma.olivesmart.irrigation.config.IrrigationProperties;
 import ma.olivesmart.irrigation.domain.DailyWeather;
 import ma.olivesmart.irrigation.domain.ParcelSignals;
-import ma.olivesmart.irrigation.infrastructure.ServiceHeaders;
+import ma.olivesmart.irrigation.infrastructure.ml.MlFeatureProjector;
+import ma.olivesmart.irrigation.infrastructure.ml.MlInferenceClient;
+import ma.olivesmart.irrigation.infrastructure.ml.MlPrediction;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.reactive.function.client.WebClient;
 
-import reactor.core.publisher.Mono;
-
 /**
- * Predicteur adosse au service d'inference OLV-3.
+ * Predicteur adosse au worker Python OLV-3.
  *
- * <p>Il delegue le calcul de la dose au modele entraine servi par
- * {@code prediction-service} (famille hybride, artefacts Python). Si le service
- * est injoignable ou repond en erreur, {@link #supports(int)} le declare
- * indisponible pour la requete : le service applicatif bascule alors sur le
- * bilan hydrique FAO-56 et marque la recommandation comme degradee.</p>
+ * <p>Il projette les signaux de la parcelle sur les 32 variables du modele
+ * hybride, interroge {@code ml-inference-service} puis renvoie la <em>sortie
+ * brute</em> du modele. Les garde-fous metier (plafond de debit, pluie prevue,
+ * quota, dose negligeable) sont appliques une seule fois, dans le worker : la
+ * dose finale et l'intervalle conforme sont lus depuis sa reponse et non
+ * recalcules ici, pour eviter une double application.</p>
+ *
+ * <p>Quand le worker est injoignable, {@link #supports(int)} renvoie faux et le
+ * service applicatif bascule sur le bilan FAO-56 en marquant la recommandation
+ * comme degradee (source {@code FAO_FALLBACK}).</p>
  */
 public class MlPredictor implements Predictor {
 
     private static final Logger log = LoggerFactory.getLogger(MlPredictor.class);
 
-    private final WebClient client;
+    private final MlInferenceClient client;
     private final IrrigationProperties properties;
-    private final ObjectMapper mapper = new ObjectMapper();
 
-    private volatile boolean reachable = true;
+    /** Derniere prediction obtenue, lue par {@link ma.olivesmart.irrigation.application.IrrigationService}. */
+    private volatile MlPrediction lastPrediction;
 
-    public MlPredictor(WebClient.Builder builder, IrrigationProperties properties) {
-        this.client = builder.baseUrl(properties.getPredictionBaseUrl()).build();
+    public MlPredictor(WebClient.Builder builder, IrrigationProperties properties,
+                       ObjectMapper mapper) {
+        this.client = new MlInferenceClient(builder, properties, mapper);
         this.properties = properties;
     }
 
     @Override
     public String code() {
-        return properties.getModelCode();
+        return "olv3-hybride-fao56";
     }
 
     @Override
     public String version() {
-        return properties.getModelVersion();
+        MlPrediction prediction = lastPrediction;
+        return prediction == null ? properties.getModelVersion() : prediction.modelVersion();
     }
 
     @Override
     public boolean supports(int horizonDays) {
-        return horizonDays == properties.getMlHorizonDays() && reachable;
+        return horizonDays > 0 && client.health().isPresent();
     }
 
     @Override
     public double predictNetDoseMm(ParcelSignals signals) {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("parcelId", signals.parcelId().toString());
-        body.put("horizonDays", signals.horizonDays());
-        body.put("et0SumMm", round(signals.et0SumMm()));
-        body.put("etcSumMm", round(estimatedEtcSumMm(signals)));
-        body.put("rainMm", round(signals.rainSumMm()));
-        body.put("sensorHumidityPct", signals.sensorHumidity());
-        body.put("probeAgeDays", probeAgeDays(signals));
-        body.put("soilMoisturePct", signals.sensorHumidity());
-        body.put("tawMm", properties.getProfileTawMm());
-        body.put("rawRatio", properties.getProfileRawRatio());
-        body.put("kc", properties.getProfileKc());
-        body.put("modelCode", properties.getModelCode());
+        lastPrediction = null;
+        double etcSumMm = estimatedEtcSumMm(signals);
+        var features = MlFeatureProjector.project(signals, etcSumMm,
+                properties.getProfileTawMm(), properties.getProfileKc());
 
-        String payload = send(body);
-        if (payload == null || payload.isBlank()) {
-            reachable = false;
+        Optional<MlPrediction> response = client.predict(
+                signals.parcelId().toString(), signals.horizonDays(), features,
+                MlFeatureProjector.probeAgeDays(signals));
+
+        if (response.isEmpty()) {
+            log.warn("Worker ML indisponible pour la parcelle {}", signals.parcelId());
             return Double.NaN;
         }
-        double dose = readDose(payload);
-        reachable = Double.isFinite(dose);
-        return dose;
+        MlPrediction prediction = response.get();
+        lastPrediction = prediction;
+        return prediction.rawModelDoseMm();
     }
 
     /**
-     * Appelle le service d'inference avec l'identite de service attendue par sa
-     * chaine de securite : les services internes font confiance aux en-tetes
-     * poses par la passerelle, jamais a un jeton client.
+     * Derniere prediction detaillee du worker.
+     *
+     * @return prediction complete, ou vide si le worker n'a pas repondu
      */
-    private String send(Map<String, Object> body) {
-        try {
-            return ServiceHeaders.withServiceIdentity(
-                            client.post().uri("/api/v1/predictions").bodyValue(body), properties)
-                    .retrieve()
-                    .bodyToMono(String.class)
-                    .timeout(Duration.ofMillis(properties.getRequestTimeoutMs()))
-                    .onErrorResume(e -> {
-                        log.warn("Inference OLV-3 indisponible : {}", e.toString());
-                        return Mono.empty();
-                    })
-                    .block();
-        } catch (RuntimeException e) {
-            log.warn("Inference OLV-3 en echec : {}", e.toString());
-            return null;
-        }
+    public Optional<MlPrediction> lastPrediction() {
+        return Optional.ofNullable(lastPrediction);
     }
 
-    private double readDose(String payload) {
-        try {
-            JsonNode root = mapper.readTree(payload);
-            double dose = root.path("doseMm").asDouble(Double.NaN);
-            if (!Double.isFinite(dose)) {
-                log.warn("Reponse d'inference sans dose exploitable : {}", payload);
-            }
-            return dose;
-        } catch (Exception e) {
-            log.warn("Inference OLV-3 illisible : {}", e.toString());
-            return Double.NaN;
-        }
-    }
-
-    /** Le worker attend des valeurs finies : on arrondit pour eviter les NaN. */
-    private static double round(double value) {
-        return Double.isFinite(value) ? Math.round(value * 100.0) / 100.0 : 0.0;
-    }
-
-    /** Vrai si le dernier appel a pu joindre le service d'inference. */
+    /** Vrai si le worker repond a {@code /health}. */
     public boolean isReachable() {
-        return reachable;
+        return client.health().isPresent();
+    }
+
+    /** Sante brute du worker, pour la supervision. */
+    public Optional<java.util.Map<String, Object>> health() {
+        return client.health();
+    }
+
+    /** Flags metier renvoyes par le worker pour la derniere prediction. */
+    public List<String> lastRuleFlags() {
+        MlPrediction prediction = lastPrediction;
+        return prediction == null ? List.of() : prediction.ruleFlags();
     }
 
     private static double estimatedEtcSumMm(ParcelSignals signals) {
@@ -138,12 +115,5 @@ public class MlPredictor implements Predictor {
             etcSum += day.et0Mm() * kc;
         }
         return etcSum;
-    }
-
-    private static long probeAgeDays(ParcelSignals signals) {
-        if (signals.probe().measuredAt() == null) {
-            return 99L;
-        }
-        return Math.max(0L, Duration.between(signals.probe().measuredAt(), java.time.Instant.now()).toDays());
     }
 }

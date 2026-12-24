@@ -14,8 +14,7 @@ const NAV: NavItem[] = [
   { to: '/agronome', label: 'Espace agronome', roles: ['AGRONOME', 'ADMIN'] },
   { to: '/planificateur', label: 'Espace planificateur', roles: ['PLANIFICATEUR', 'ADMIN'] },
   { to: '/admin', label: 'Administration', roles: ['ADMIN'] },
-  { to: '/ml', label: 'Modèles & qualité', roles: ['ML_ENGINEER', 'ADMIN'] },
-  { to: '/compte', label: 'Mon compte', roles: ['EXPLOITANT', 'AGRONOME', 'PLANIFICATEUR', 'ML_ENGINEER', 'ADMIN'] },
+  { to: '/ml', label: 'Moteur ML', roles: ['ML_ENGINEER', 'ADMIN'] },
 ]
 
 export function AppShell() {

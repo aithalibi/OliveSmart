@@ -59,3 +59,7 @@ services/ml-inference-service/outputs/
 services/ml-inference-service/models/*.joblib
 services/ml-inference-service/models/*.pkl
 
+
+# Python bytecode (ml-inference-service)
+**/__pycache__/
+*.pyc

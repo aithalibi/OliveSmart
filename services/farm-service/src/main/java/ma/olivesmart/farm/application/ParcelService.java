@@ -35,16 +35,13 @@ public class ParcelService {
     private final ProfilRepository profiles;
     private final AffectationRepository assignments;
     private final ExploitationService exploitations;
-    private final FarmEventPublisher events;
 
     public ParcelService(ParcelRepository parcels, ProfilRepository profiles,
-                         AffectationRepository assignments, ExploitationService exploitations,
-                         FarmEventPublisher events) {
+                         AffectationRepository assignments, ExploitationService exploitations) {
         this.parcels = parcels;
         this.profiles = profiles;
         this.assignments = assignments;
         this.exploitations = exploitations;
-        this.events = events;
     }
 
     public ParcelView create(UUID farmId, ParcelRequest request) {
@@ -64,7 +61,6 @@ public class ParcelService {
                     request.profile().effectiveDEtoile(), request.profile().effectiveEta());
             profiles.save(profile);
         }
-        events.parcelChanged(parcel, profile, "CREATED", correlationId());
         return ParcelView.of(parcel, profile);
     }
 
@@ -102,7 +98,6 @@ public class ParcelService {
         if (request.profile() != null) {
             profile = upsertProfile(parcelId, request.profile(), profile);
         }
-        events.parcelChanged(parcel, profile, "UPDATED", correlationId());
         return ParcelView.of(parcel, profile);
     }
 
@@ -110,8 +105,6 @@ public class ParcelService {
         Parcel parcel = requireManaged(parcelId);
         parcel.archive();
         parcels.save(parcel);
-        events.parcelChanged(parcel, profiles.findByParcelId(parcelId).orElse(null), "ARCHIVED",
-                correlationId());
     }
 
     @Transactional(readOnly = true)
@@ -124,7 +117,6 @@ public class ParcelService {
         Parcel parcel = requireManaged(parcelId);
         ProfilAgronomique profile = upsertProfile(parcelId, request,
                 profiles.findByParcelId(parcelId).orElse(null));
-        events.parcelChanged(parcel, profile, "PROFILE_UPDATED", correlationId());
         return ProfilView.of(profile);
     }
 
@@ -178,6 +170,21 @@ public class ParcelService {
         existing.update(request.toCapacity(), request.kc(), request.canopyIndex(),
                 request.effectiveDEtoile(), request.effectiveEta());
         return profiles.save(existing);
+    }
+
+    /**
+     * Valide que l'appelant peut lire la parcelle et la retourne.
+     *
+     * <p>Utilise par les services de mesures et de previsions qui ont besoin du
+     * proprietaire et de la localisation sans exposer de vue HTTP.</p>
+     *
+     * @param parcelId parcelle concernee
+     * @return entite parcelle
+     * @throws DomainException si la parcelle n'existe pas ou n'est pas accessible
+     */
+    @Transactional(readOnly = true)
+    public Parcel requireReadableParcel(UUID parcelId) {
+        return requireReadable(parcelId);
     }
 
     private boolean isAssigned(UUID parcelId) {

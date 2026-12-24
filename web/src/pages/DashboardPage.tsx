@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { analyticsApi, alertApi, farmApi, irrigationApi, predictionApi } from '../api/endpoints'
+import { farmApi, irrigationApi } from '../api/endpoints'
 import type { ParcelSchedule } from '../api/types'
 import { useAuth } from '../auth/AuthProvider'
 import { BarChart } from '../components/charts'
@@ -11,14 +11,13 @@ const SPACES = [
   { to: '/exploitant', label: 'Espace exploitant', roles: ['EXPLOITANT', 'ADMIN'], description: 'Parcelles, bilan hydrique, irrigations réalisées.' },
   { to: '/agronome', label: 'Espace agronome', roles: ['AGRONOME', 'ADMIN'], description: 'Validation des doses et traçabilité des décisions.' },
   { to: '/planificateur', label: 'Espace planificateur', roles: ['PLANIFICATEUR', 'ADMIN'], description: 'Planning des tours d’eau et volumes de campagne.' },
-  { to: '/ml', label: 'Modèles & qualité', roles: ['ML_ENGINEER', 'ADMIN'], description: 'Worker d’inférence, métriques, promotion des versions.' },
+  { to: '/ml', label: 'Moteur ML', roles: ['ML_ENGINEER', 'ADMIN'], description: "État du worker d'inférence et garde-fous appliqués." },
   { to: '/admin', label: 'Administration', roles: ['ADMIN'], description: 'Utilisateurs, rôles et exploitation.' },
 ] as const
 
 export function DashboardPage() {
   const { hasRole, session } = useAuth()
   const isAgro = hasRole('AGRONOME', 'PLANIFICATEUR', 'ADMIN')
-  const isMl = hasRole('ML_ENGINEER', 'ADMIN')
 
   const farms = useQuery({ queryKey: ['farms'], queryFn: farmApi.list })
   const parcels = useQuery({
@@ -35,25 +34,19 @@ export function DashboardPage() {
     queryFn: () => irrigationApi.schedule((parcels.data ?? []).map((p) => p.id), 7),
     enabled: !!parcels.data && parcels.data.length > 0 && isAgro,
   })
-  const alerts = useQuery({
-    queryKey: ['quality-alerts-open'],
-    queryFn: () => analyticsApi.alerts(true),
-    enabled: isMl,
-  })
-  const businessAlerts = useQuery({
-    queryKey: ['alerts-all'],
-    queryFn: () => alertApi.list(),
-  })
-  const inference = useQuery({
-    queryKey: ['models', 'inference'],
-    queryFn: predictionApi.inferenceStatus,
+  const modelStatus = useQuery({
+    queryKey: ['model-status'],
+    queryFn: irrigationApi.modelStatus,
     refetchInterval: 120_000,
   })
-  const quality = useQuery({ queryKey: ['quality'], queryFn: () => analyticsApi.quality(), enabled: isMl })
 
   const pending = (recos.data ?? []).filter((r) => r.status === 'EN_ATTENTE_VALIDATION')
   const blocked = (recos.data ?? []).filter((r) => r.status === 'BLOQUEE')
-  const openBusiness = (businessAlerts.data ?? []).filter((a) => a.status !== 'ACQUITTEE')
+  const mlShare = (() => {
+    const list = recos.data ?? []
+    if (list.length === 0) return null
+    return Math.round((list.filter((r) => r.predictionSource === 'ML').length / list.length) * 100)
+  })()
 
   const doseSeries = (recos.data ?? [])
     .slice(0, 20)
@@ -139,16 +132,20 @@ export function DashboardPage() {
           tone={blocked.length > 0 ? 'danger' : pending.length > 0 ? 'warning' : 'positive'}
         />
         <Stat
-          label="Alertes métier"
-          value={openBusiness.length}
-          hint={openBusiness.length > 0 ? openBusiness[0].code : 'aucune alerte'}
-          tone={openBusiness.length > 0 ? 'warning' : 'positive'}
+          label="Traitement ML"
+          value={mlShare != null ? `${mlShare} %` : '—'}
+          hint={mlShare != null ? 'des doses produites par le modèle' : 'aucune recommandation'}
+          tone={mlShare != null && mlShare < 100 ? 'warning' : 'positive'}
         />
         <Stat
-          label="Worker d'inférence"
-          value={inference.data?.reachable ? 'OK' : 'KO'}
-          hint={inference.data?.modelVersion ?? inference.data?.detail ?? 'vérification…'}
-          tone={inference.data?.reachable ? 'positive' : 'danger'}
+          label="Moteur d'inférence"
+          value={modelStatus.data?.activeSource === 'ML' ? 'OK' : 'KO'}
+          hint={
+            modelStatus.data?.modelVersion ??
+            modelStatus.data?.detail ??
+            'vérification…'
+          }
+          tone={modelStatus.data?.workerReachable ? 'positive' : 'danger'}
         />
       </div>
 
@@ -174,32 +171,8 @@ export function DashboardPage() {
           )}
         </Card>
 
-        <Card title="Économie d'eau de la campagne">
-          {isMl ? (
-            <>
-              {quality.isLoading && <Spinner />}
-              {quality.data && (
-                <>
-                  <div className="grid grid-cols-2 gap-4">
-                    <Field label="RMSE" value={`${quality.data.metrics.rmseMm} mm`} />
-                    <Field label="Couverture" value={`${quality.data.metrics.coveragePct} %`} />
-                    <Field label="Biais" value={`${quality.data.metrics.biasMm} mm`} />
-                    <Field label="Seuils" value={quality.data.withinThresholds ? 'respectés' : 'dépassés'} />
-                  </div>
-                  {alerts.data && alerts.data.length > 0 && (
-                    <div className="mt-4">
-                      <p className="text-sm font-medium text-slate-800">
-                        {alerts.data.length} alerte(s) de qualité ouverte(s)
-                      </p>
-                      <p className="text-sm text-slate-500">{alerts.data[0].message}</p>
-                    </div>
-                  )}
-                </>
-              )}
-            </>
-          ) : (
-            <CampaignBlock />
-          )}
+        <Card title="Provenance des doses">
+          <CampaignBlock />
         </Card>
       </div>
 
@@ -239,49 +212,45 @@ export function DashboardPage() {
         </div>
       </Card>
 
-      <Card title="Alertes métier récentes">
-        {businessAlerts.isLoading && <Spinner />}
-        {businessAlerts.error && <ErrorState error={businessAlerts.error} />}
-        {businessAlerts.data && businessAlerts.data.length === 0 && (
-          <EmptyState message="Aucune alerte remontée par les services." />
-        )}
-        {businessAlerts.data && businessAlerts.data.length > 0 && (
-          <ul className="divide-y divide-slate-100">
-            {businessAlerts.data.slice(0, 6).map((alert) => (
-              <li key={alert.id} className="flex flex-wrap items-start justify-between gap-3 py-3">
+      <Card title="Alertes de sécurité appliquées">
+        <ul className="divide-y divide-slate-100">
+          {(recos.data ?? [])
+            .filter((r) => r.blockReason)
+            .slice(0, 6)
+            .map((r) => (
+              <li
+                key={r.id}
+                className="flex flex-wrap items-start justify-between gap-3 py-3"
+              >
                 <div className="min-w-0">
-                  <p className="text-sm font-medium text-slate-800">{alert.code}</p>
-                  <p className="text-sm text-slate-500">{alert.message}</p>
+                  <p className="text-sm font-medium text-slate-800">{r.parcelId.slice(0, 8)}</p>
+                  <p className="text-sm text-slate-500">{r.blockReason}</p>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`badge ${
-                      alert.severity === 'CRITIQUE'
-                        ? 'bg-rose-100 text-rose-700'
-                        : alert.severity === 'AVERTISSEMENT'
-                          ? 'bg-amber-100 text-amber-700'
-                          : 'bg-slate-100 text-slate-600'
-                    }`}
-                  >
-                    {alert.severity.toLowerCase()}
-                  </span>
-                  <StatusBadge status={alert.status} />
-                </div>
+                <StatusBadge status={r.status} />
               </li>
             ))}
-          </ul>
+        </ul>
+        {(recos.data ?? []).every((r) => !r.blockReason) && (
+          <EmptyState message="Aucune recommandation bloquée par les garde-fous." />
         )}
       </Card>
 
-      {inference.data?.reachable && (
+      {modelStatus.data && (
         <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-500">
-          <span className="badge bg-emerald-100 text-emerald-700">worker actif</span>
-          <span>
-            {inference.data.modelName} · {inference.data.modelVersion} · {inference.data.featureCount} variables
+          <span
+            className={
+              modelStatus.data.workerReachable
+                ? 'badge bg-emerald-100 text-emerald-700'
+                : 'badge bg-amber-100 text-amber-700'
+            }
+          >
+            {modelStatus.data.workerReachable ? 'worker actif' : 'repli FAO-56'}
           </span>
-          {inference.data.rmseSeasonalMm != null && (
-            <span className="ml-auto">RMSE saisonnière {inference.data.rmseSeasonalMm} mm</span>
-          )}
+          <span>
+            {modelStatus.data.modelVersion ?? 'version inconnue'} ·{' '}
+            {modelStatus.data.featureCount} variables
+          </span>
+          <span className="ml-auto">{modelStatus.data.detail}</span>
         </div>
       )}
     </>
@@ -289,33 +258,30 @@ export function DashboardPage() {
 }
 
 function CampaignBlock() {
-  const agro = useQuery({ queryKey: ['agro-indicators'], queryFn: () => analyticsApi.agroIndicators() })
-  const series = agro.data
-    ? [
-        { label: 'Prescrit', value: agro.data.originalVolumeM3 },
-        { label: 'Appliqué', value: agro.data.appliedVolumeM3 },
-        { label: 'Économisé', value: agro.data.savedVolumeM3 },
-      ]
-    : []
+  const recos = useQuery({ queryKey: ['recommendations'], queryFn: () => irrigationApi.list() })
+  const list = recos.data ?? []
+  const ml = list.filter((r) => r.predictionSource === 'ML').length
+  const fallback = list.length - ml
+  const series = [
+    { label: 'ML', value: ml },
+    { label: 'FAO-56', value: fallback },
+  ]
 
-  if (agro.isLoading) return <Spinner />
-  if (agro.error) return <ErrorState error={agro.error} />
-  if (!agro.data) return <EmptyState message="Indicateurs indisponibles." />
+  if (recos.isLoading) return <Spinner />
+  if (recos.error) return <ErrorState error={recos.error} />
+  if (list.length === 0) return <EmptyState message="Aucune recommandation disponible." />
 
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-4">
-        <Field label="Volume prescrit" value={`${agro.data.originalVolumeM3.toFixed(0)} m³`} />
-        <Field label="Volume appliqué" value={`${agro.data.appliedVolumeM3.toFixed(0)} m³`} />
-        <Field label="Économisé" value={`${agro.data.savedVolumeM3.toFixed(0)} m³`} />
-        <Field label="Couverture" value={`${agro.data.coveragePct.toFixed(1)} %`} />
+        <Field label="Doses ML" value={String(ml)} />
+        <Field label="Replis FAO-56" value={String(fallback)} />
       </div>
-      {series.some((p) => p.value > 0) && <BarChart points={series} unit="m³" />}
-      {agro.data.irrigationsCount > 0 && (
-        <p className="text-xs text-slate-500">
-          {agro.data.irrigationsCount} irrigation(s) · dose moyenne {agro.data.avgDoseMm} mm
-        </p>
-      )}
+      {list.length > 0 && <BarChart points={series} />}
+      <p className="text-xs text-slate-500">
+        Un repli apparaît lorsque le worker d&apos;inférence est injoignable ou que la sonde est trop
+        ancienne.
+      </p>
     </div>
   )
 }

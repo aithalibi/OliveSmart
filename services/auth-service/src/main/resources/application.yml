@@ -5,9 +5,9 @@ spring:
   application:
     name: auth-service
   datasource:
-    url: jdbc:postgresql://localhost:5433/authdb
-    username: auth_svc
-    password: auth_dev_pwd
+    url: ${AUTH_DB_URL:jdbc:postgresql://localhost:5433/authdb}
+    username: ${AUTH_DB_USER:auth_svc}
+    password: ${AUTH_DB_PASSWORD:auth_dev_pwd}
   jpa:
     hibernate:
       ddl-auto: validate
@@ -15,11 +15,6 @@ spring:
   flyway:
     enabled: true
     baseline-on-migrate: true
-  rabbitmq:
-    host: localhost
-    port: 5672
-    username: olive
-    password: olive_dev_pwd
 
 olivesmart:
   auth:
@@ -28,13 +23,14 @@ olivesmart:
     refresh-ttl: P7D
     key-id: olivesmart-rsa-1
     private-key-path: ""
-
-eureka:
-  client:
-    service-url:
-      defaultZone: http://localhost:8761/eureka/
-  instance:
-    prefer-ip-address: true
+    # Roles qu'un visiteur peut s'attribuer lui-meme a l'inscription
+    self-registration-roles: EXPLOITANT
+    # Compte administrateur initial : cree au demarrage uniquement si aucun
+    # ADMIN n'existe. Laisser le mot de passe vide desactive l'amorcage.
+    bootstrap-admin:
+      email: ${BOOTSTRAP_ADMIN_EMAIL:admin@olivesmart.ma}
+      password: ${BOOTSTRAP_ADMIN_PASSWORD:}
+      full-name: Administrateur OliveSmart
 
 management:
   endpoints:

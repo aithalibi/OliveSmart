@@ -3,7 +3,6 @@ import { AppShell } from './components/AppShell'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { LoginPage } from './pages/LoginPage'
 import { DashboardPage } from './pages/DashboardPage'
-import { AccountPage } from './pages/AccountPage'
 import { ExploitantSpace } from './spaces/ExploitantSpace'
 import { AgronomeSpace } from './spaces/AgronomeSpace'
 import { PlanificateurSpace } from './spaces/PlanificateurSpace'
@@ -62,9 +61,8 @@ export function App() {
             </ProtectedRoute>
           }
         />
-        <Route path="compte" element={<AccountPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
-      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )
 }

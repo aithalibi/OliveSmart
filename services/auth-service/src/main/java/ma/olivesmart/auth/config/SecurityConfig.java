@@ -1,5 +1,6 @@
 package ma.olivesmart.auth.config;
 
+import ma.olivesmart.common.web.security.GatewayHeaderAuthenticationFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -10,6 +11,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 /**
  * auth-service est particulier : il emet les jetons, il ne les consomme pas.
@@ -39,7 +41,9 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/auth/users/*/roles").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .httpBasic(AbstractHttpConfigurer::disable)
-                .formLogin(AbstractHttpConfigurer::disable);
+                .formLogin(AbstractHttpConfigurer::disable)
+                .addFilterBefore(new GatewayHeaderAuthenticationFilter(),
+                        UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }
 }

@@ -6,6 +6,7 @@ import ma.olivesmart.irrigation.application.IrrigationService;
 import ma.olivesmart.irrigation.api.IrrigationDtos.ApplicationRequest;
 import ma.olivesmart.irrigation.api.IrrigationDtos.ApplicationView;
 import ma.olivesmart.irrigation.api.IrrigationDtos.DecisionRequest;
+import ma.olivesmart.irrigation.api.IrrigationDtos.ModelStatusView;
 import ma.olivesmart.irrigation.api.IrrigationDtos.ParcelScheduleView;
 import ma.olivesmart.irrigation.api.IrrigationDtos.RecommendationRequest;
 import ma.olivesmart.irrigation.api.IrrigationDtos.RecommendationTraceView;
@@ -40,7 +41,7 @@ public class IrrigationController {
     }
 
     @PostMapping("/recommendations")
-    @PreAuthorize("hasAnyRole('ADMIN', 'PLANIFICATEUR', 'AGRONOME', 'SERVICE')")
+    @PreAuthorize("hasAnyRole('EXPLOITANT', 'ADMIN', 'PLANIFICATEUR', 'AGRONOME', 'SERVICE')")
     public ResponseEntity<RecommendationView> recommend(
             @Valid @RequestBody RecommendationRequest request,
             @RequestHeader(value = "X-Correlation-Id", required = false) String correlationId) {
@@ -110,4 +111,9 @@ public class IrrigationController {
     public SafetyParameterView updateSafetyRule(@Valid @RequestBody SafetyParameterUpdate request) {
         return service.updateSafetyRule(request);
     }
-}
+
+    /** Etat du worker ML : joignabilite et version du modele servi. */
+    @GetMapping("/model-status")
+    public ModelStatusView modelStatus() {
+        return service.modelStatus();
+    }}

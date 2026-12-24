@@ -28,6 +28,23 @@ public final class IrrigationDtos {
     // --- recommandation ---------------------------------------------------
 
     /**
+     * Etat du worker d'inference ML.
+     *
+     * @param workerReachable vrai si {@code /health} repond
+     * @param modelVersion    version du modele servi, null si injoignable
+     * @param featureCount    nombre de variables attendues par le modele
+     * @param activeSource    source utilisee pour la prochaine recommandation
+     * @param detail          message lisible pour l'operateur
+     */
+    public record ModelStatusView(
+            boolean workerReachable,
+            String modelVersion,
+            int featureCount,
+            String activeSource,
+            String detail) {
+    }
+
+    /**
      * Demande de recommandation.
      *
      * @param parcelId    parcelle ciblee, obligatoire
@@ -71,7 +88,10 @@ public final class IrrigationDtos {
             String decisionComment,
             Instant decidedAt,
             Instant generatedAt,
-            Instant updatedAt) {
+            Instant updatedAt,
+            String predictionSource,
+            String fallbackReason,
+            Instant inputMeasuredAt) {
 
         public static RecommendationView of(Recommandation r) {
             return new RecommendationView(r.getId(), r.getParcelId(), r.getHorizonJours(),
@@ -79,7 +99,8 @@ public final class IrrigationDtos {
                     r.getIntervalleBasMm(), r.getIntervalleHautMm(), r.getModeleCode(),
                     r.getVersionModele(), r.getModeCalcul(), r.isNiveauNominal(), r.getMotifBlocage(),
                     r.getAgronomeId(), r.getCommentaireDecision(), r.getDecideLe(), r.getGenereeLe(),
-                    r.getMiseAJourLe());
+                   r.getMiseAJourLe(), r.getPredictionSource(), r.getFallbackReason(),
+                   r.getInputMeasuredAt());
         }
     }
 

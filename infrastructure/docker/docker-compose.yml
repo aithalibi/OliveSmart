@@ -1,47 +1,46 @@
-# Pile OliveSmart Maroc : infrastructure ET applications.
+# OliveSmart Maroc - pile MVP : 7 conteneurs.
 #
-#   docker compose up -d --build          # tout, y compris la PWA sur http://localhost
-#   docker compose up -d postgres-core    # infrastructure seule (developpement Java local)
+#   docker compose up -d --build
 #
-# Les services applicatifs sont construits sur place a partir du Dockerfile
-# `infrastructure/docker/Dockerfile` (multi-etapes Maven -> JRE) et rejoignent le
-# reseau compose ou ils se decouvrent par nom : api-gateway:8080, farm-service, etc.
+# Seuls api-gateway (8080) et web (3000) sont exposes sur l'hote.
+# ml-inference-service reste interne au reseau compose.
 #
-# Profils : `core` (par defaut) = infrastructure + applications.
-#           `full` ajoute Kafka, utile seulement pour le monitoring des flux.
+#   1. postgres                 base unique, 3 bases logiques (authdb/farmdb/irrigdb)
+#   2. auth-service             identites, JWT RS256, JWKS
+#   3. farm-service             parcelles, mesures meteo/sonde, previsions
+#   4. irrigation-service       recommandation, appel du worker ML, garde-fous
+#   5. ml-inference-service     worker Python OLV-3 (interne)
+#   6. api-gateway              point d'entree REST, validation JWT
+#   7. web                      PWA React servie par nginx
 
 name: olivesmart
 
 x-app: &app
   restart: unless-stopped
-  volumes:
-    - ../common-config:/config:ro
-  depends_on:
-    discovery-server:
-      condition: service_started
   networks:
     - olivesmart
+  volumes:
+    - ../common-config:/config:ro
+
+x-postgres-env: &postgres-env
+  POSTGRES_USER: olive
+  POSTGRES_PASSWORD: olive_dev_pwd
+  POSTGRES_DB: postgres
 
 services:
 
   # ---------------------------------------------------------------------------
-  # Bases relationnelles OLTP (authdb, irrigdb, predictiondb, analyticsdb,
-  # notificationdb, alertdb, reportdb)
+  # Base unique : authdb, farmdb et irrigdb sont creees par le script d'init.
   # ---------------------------------------------------------------------------
-  postgres-core:
+  postgres:
     image: postgres:16-alpine
-    container_name: olivesmart-postgres-core
+    container_name: olivesmart-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: olive
-      POSTGRES_PASSWORD: olive_dev_pwd
-      POSTGRES_DB: postgres
-      # Accelere l'initialisation sur un poste de developpement.
+      <<: *postgres-env
       POSTGRES_INITDB_ARGS: "--data-checksums"
-    ports:
-      - "5433:5432"
     volumes:
-      - pg-core-data:/var/lib/postgresql/data
+      - pg-data:/var/lib/postgresql/data
       - ./init/core:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U olive -d postgres"]
@@ -52,163 +51,8 @@ services:
       - olivesmart
 
   # ---------------------------------------------------------------------------
-  # PostGIS dedie a farm-service (geometries de parcelles)
+  # Identites : inscriptions, JWT RS256, JWKS consomme par la passerelle.
   # ---------------------------------------------------------------------------
-  postgres-farm:
-    image: postgis/postgis:16-3.4-alpine
-    container_name: olivesmart-postgres-farm
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: olive
-      POSTGRES_PASSWORD: olive_dev_pwd
-      POSTGRES_DB: postgres
-    ports:
-      - "5434:5432"
-    volumes:
-      - pg-farm-data:/var/lib/postgresql/data
-      - ./init/farm:/docker-entrypoint-initdb.d:ro
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U olive -d postgres"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-    networks:
-      - olivesmart
-
-  # ---------------------------------------------------------------------------
-  # TimescaleDB : series temporelles (meteo, previsions, capteurs, monitoring)
-  # ---------------------------------------------------------------------------
-  timescaledb:
-    image: timescale/timescaledb:latest-pg16
-    container_name: olivesmart-timescaledb
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: olive
-      POSTGRES_PASSWORD: olive_dev_pwd
-      POSTGRES_DB: postgres
-    ports:
-      - "5435:5432"
-    volumes:
-      - tsdb-data:/var/lib/postgresql/data
-      - ./init/tsdb:/docker-entrypoint-initdb.d:ro
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U olive -d postgres"]
-      interval: 5s
-      timeout: 5s
-      retries: 30
-    networks:
-      - olivesmart
-
-  # ---------------------------------------------------------------------------
-  # RabbitMQ : evenements metier (E1-E18) et files de travail
-  # ---------------------------------------------------------------------------
-  rabbitmq:
-    image: rabbitmq:3.13-management-alpine
-    container_name: olivesmart-rabbitmq
-    restart: unless-stopped
-    environment:
-      RABBITMQ_DEFAULT_USER: olive
-      RABBITMQ_DEFAULT_PASS: olive_dev_pwd
-    ports:
-      - "5672:5672"    # AMQP
-      - "15672:15672"  # console de gestion
-    volumes:
-      - rabbitmq-data:/var/lib/rabbitmq
-    healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
-      interval: 10s
-      timeout: 10s
-      retries: 12
-    networks:
-      - olivesmart
-
-  # ---------------------------------------------------------------------------
-  # Redis : cache de l'api-gateway (limitation de debit, sessions techniques)
-  # ---------------------------------------------------------------------------
-  redis:
-    image: redis:7-alpine
-    container_name: olivesmart-redis
-    restart: unless-stopped
-    command: ["redis-server", "--appendonly", "no", "--save", ""]
-    ports:
-      - "6379:6379"
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-    networks:
-      - olivesmart
-
-  # ---------------------------------------------------------------------------
-  # Kafka (KRaft, sans ZooKeeper) : flux haut debit `weather.et0` et `sensor.readings`
-  # ---------------------------------------------------------------------------
-  kafka:
-    image: apache/kafka:3.8.0
-    container_name: olivesmart-kafka
-    restart: unless-stopped
-    profiles: ["full"]
-    ports:
-      - "9092:9092"
-    environment:
-      KAFKA_NODE_ID: 1
-      KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
-      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
-      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
-      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
-      CLUSTER_ID: olivesmart-kraft-cluster
-    volumes:
-      - kafka-data:/var/lib/kafka/data
-    networks:
-      - olivesmart
-
-  # ===========================================================================
-  # Applications
-  # ===========================================================================
-
-  # Annuaire de services : toutes les autres applications s'y enregistrent.
-  discovery-server:
-    <<: *app
-    container_name: olivesmart-discovery-server
-    build:
-      context: ../..
-      dockerfile: infrastructure/docker/Dockerfile
-      args:
-        MODULE: infrastructure/discovery-server
-    environment:
-      SERVER_PORT: 8761
-    ports:
-      - "8761:8761"
-    depends_on: {}
-
-  # Point d'entree unique de l'API REST.
-  api-gateway:
-    <<: *app
-    container_name: olivesmart-api-gateway
-    build:
-      context: ../..
-      dockerfile: infrastructure/docker/Dockerfile
-      args:
-        MODULE: infrastructure/api-gateway
-    environment:
-      SERVER_PORT: 8080
-      EUREKA_URL: http://discovery-server:8761/eureka/
-      OLIVESMART_GATEWAY_JWKS_URI: http://auth-service:8082/api/v1/auth/.well-known/jwks.json
-    ports:
-      - "8080:8080"
-    depends_on:
-      discovery-server:
-        condition: service_started
-      redis:
-        condition: service_healthy
-
   auth-service:
     <<: *app
     container_name: olivesmart-auth-service
@@ -219,15 +63,16 @@ services:
         MODULE: services/auth-service
     environment:
       SERVER_PORT: 8082
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-core:5432/authdb
-    ports:
-      - "8082:8082"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/authdb
+      SPRING_DATASOURCE_USERNAME: auth_svc
+      SPRING_DATASOURCE_PASSWORD: auth_dev_pwd
     depends_on:
-      discovery-server:
-        condition: service_started
-      postgres-core:
+      postgres:
         condition: service_healthy
 
+  # ---------------------------------------------------------------------------
+  # Parcelles, profil agronomique, mesures meteo/sonde et previsions.
+  # ---------------------------------------------------------------------------
   farm-service:
     <<: *app
     container_name: olivesmart-farm-service
@@ -238,72 +83,16 @@ services:
         MODULE: services/farm-service
     environment:
       SERVER_PORT: 8083
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-farm:5432/farmdb
-    ports:
-      - "8083:8083"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/farmdb
+      SPRING_DATASOURCE_USERNAME: farm_svc
+      SPRING_DATASOURCE_PASSWORD: farm_dev_pwd
     depends_on:
-      discovery-server:
-        condition: service_started
-      postgres-farm:
+      postgres:
         condition: service_healthy
 
-  weather-service:
-    <<: *app
-    container_name: olivesmart-weather-service
-    build:
-      context: ../..
-      dockerfile: infrastructure/docker/Dockerfile
-      args:
-        MODULE: services/weather-service
-    environment:
-      SERVER_PORT: 8084
-      SPRING_DATASOURCE_URL: jdbc:postgresql://timescaledb:5432/weatherdb
-    ports:
-      - "8084:8084"
-    depends_on:
-      discovery-server:
-        condition: service_started
-      timescaledb:
-        condition: service_healthy
-
-  forecast-service:
-    <<: *app
-    container_name: olivesmart-forecast-service
-    build:
-      context: ../..
-      dockerfile: infrastructure/docker/Dockerfile
-      args:
-        MODULE: services/forecast-service
-    environment:
-      SERVER_PORT: 8086
-      SPRING_DATASOURCE_URL: jdbc:postgresql://timescaledb:5432/forecastdb
-    ports:
-      - "8086:8086"
-    depends_on:
-      discovery-server:
-        condition: service_started
-      timescaledb:
-        condition: service_healthy
-
-  sensor-service:
-    <<: *app
-    container_name: olivesmart-sensor-service
-    build:
-      context: ../..
-      dockerfile: infrastructure/docker/Dockerfile
-      args:
-        MODULE: services/sensor-service
-    environment:
-      SERVER_PORT: 8087
-      SPRING_DATASOURCE_URL: jdbc:postgresql://timescaledb:5432/sensordb
-    ports:
-      - "8087:8087"
-    depends_on:
-      discovery-server:
-        condition: service_started
-      timescaledb:
-        condition: service_healthy
-
+  # ---------------------------------------------------------------------------
+  # Recommandations : collecte des signaux, appel du worker ML, garde-fous.
+  # ---------------------------------------------------------------------------
   irrigation-service:
     <<: *app
     container_name: olivesmart-irrigation-service
@@ -314,155 +103,72 @@ services:
         MODULE: services/irrigation-service
     environment:
       SERVER_PORT: 8089
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-core:5432/irrigdb
-    ports:
-      - "8089:8089"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/irrigdb
+      SPRING_DATASOURCE_USERNAME: irrig_svc
+      SPRING_DATASOURCE_PASSWORD: irrig_dev_pwd
+      FARM_SERVICE_URL: http://farm-service:8083
+      ML_INFERENCE_URL: http://ml-inference-service:8097
+      ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN:-}
     depends_on:
-      discovery-server:
-        condition: service_started
-      postgres-core:
+      postgres:
         condition: service_healthy
-
-  prediction-service:
-    <<: *app
-    container_name: olivesmart-prediction-service
-    build:
-      context: ../..
-      dockerfile: infrastructure/docker/Dockerfile
-      args:
-        MODULE: services/prediction-service
-    environment:
-      SERVER_PORT: 8094
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-core:5432/predictiondb
-      OLIVESMART_ML_ENABLED: "true"
-      OLIVESMART_ML_BASE_URL: http://ml-inference-service:8097
-      OLIVESMART_ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN:-}
-      OLIVESMART_ML_TIMEOUT: 900ms
-    ports:
-      - "8094:8094"
-    depends_on:
-      discovery-server:
+      farm-service:
         condition: service_started
-      postgres-core:
-        condition: service_healthy
       ml-inference-service:
         condition: service_started
 
-  # Worker d'inference Python : sert les artefacts OLV-3 entraines par le
-  # notebook de reference (hybride FAO-56 + boosting residuel, intervalle conforme).
+  # ---------------------------------------------------------------------------
+  # Worker d'inference Python : artefacts OLV-3 (hybride FAO-56 + boosting).
+  # Interne uniquement : aucun port publie sur l'hote.
+  # ---------------------------------------------------------------------------
   ml-inference-service:
     container_name: olivesmart-ml-inference-service
     restart: unless-stopped
-    image: olivesmart-ml-inference-service:latest
     build:
       context: ../../services/ml-inference-service
       dockerfile: Dockerfile
     environment:
       SERVICE_TOKEN: ${ML_SERVICE_TOKEN:-}
       MODELS_DIR: /srv/models
-    ports:
-      - "8097:8097"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8097/health', timeout=3).status==200 else 1)\""]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 6
     networks:
       - olivesmart
 
-  analytics-service:
+  # ---------------------------------------------------------------------------
+  # Point d'entree unique : validation JWT puis routage vers les services.
+  # ---------------------------------------------------------------------------
+  api-gateway:
     <<: *app
-    container_name: olivesmart-analytics-service
+    container_name: olivesmart-api-gateway
     build:
       context: ../..
       dockerfile: infrastructure/docker/Dockerfile
       args:
-        MODULE: services/analytics-service
+        MODULE: infrastructure/api-gateway
     environment:
-      SERVER_PORT: 8095
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-core:5432/analyticsdb
+      SERVER_PORT: 8080
+      OLIVESMART_GATEWAY_JWKS_URI: http://auth-service:8082/api/v1/auth/.well-known/jwks.json
+      AUTH_SERVICE_URL: http://auth-service:8082
+      FARM_SERVICE_URL: http://farm-service:8083
+      IRRIGATION_SERVICE_URL: http://irrigation-service:8089
     ports:
-      - "8095:8095"
+      - "8080:8080"
     depends_on:
-      discovery-server:
+      auth-service:
         condition: service_started
-      postgres-core:
-        condition: service_healthy
-
-  notification-service:
-    <<: *app
-    container_name: olivesmart-notification-service
-    build:
-      context: ../..
-      dockerfile: infrastructure/docker/Dockerfile
-      args:
-        MODULE: services/notification-service
-    environment:
-      SERVER_PORT: 8096
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-core:5432/notificationdb
-    ports:
-      - "8096:8096"
-    depends_on:
-      discovery-server:
+      farm-service:
         condition: service_started
-      postgres-core:
-        condition: service_healthy
-
-  alert-service:
-    <<: *app
-    container_name: olivesmart-alert-service
-    build:
-      context: ../..
-      dockerfile: infrastructure/docker/Dockerfile
-      args:
-        MODULE: services/alert-service
-    environment:
-      SERVER_PORT: 8092
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-core:5432/alertdb
-    ports:
-      - "8092:8092"
-    depends_on:
-      discovery-server:
+      irrigation-service:
         condition: service_started
-      postgres-core:
-        condition: service_healthy
 
-  monitoring-service:
-    <<: *app
-    container_name: olivesmart-monitoring-service
-    build:
-      context: ../..
-      dockerfile: infrastructure/docker/Dockerfile
-      args:
-        MODULE: services/monitoring-service
-    environment:
-      SERVER_PORT: 8090
-      SPRING_DATASOURCE_URL: jdbc:postgresql://timescaledb:5432/monitoringdb
-    ports:
-      - "8090:8090"
-    depends_on:
-      discovery-server:
-        condition: service_started
-      timescaledb:
-        condition: service_healthy
-
-  report-service:
-    <<: *app
-    container_name: olivesmart-report-service
-    build:
-      context: ../..
-      dockerfile: infrastructure/docker/Dockerfile
-      args:
-        MODULE: services/report-service
-    environment:
-      SERVER_PORT: 8093
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-core:5432/reportdb
-    ports:
-      - "8093:8093"
-    depends_on:
-      discovery-server:
-        condition: service_started
-      postgres-core:
-        condition: service_healthy
-
-  # PWA servie par nginx : http://localhost:3000
-  # nginx relaie /api vers la passerelle, donc aucun CORS a gerer en production.
-  # Le port 80 reste libre pour l'Apache deja installe sur certains postes.
+  # ---------------------------------------------------------------------------
+  # PWA React servie par nginx : http://localhost:3000
+  # ---------------------------------------------------------------------------
   web:
     build:
       context: ../../web
@@ -482,8 +188,4 @@ networks:
     driver: bridge
 
 volumes:
-  pg-core-data:
-  pg-farm-data:
-  tsdb-data:
-  rabbitmq-data:
-  kafka-data:
+  pg-data:

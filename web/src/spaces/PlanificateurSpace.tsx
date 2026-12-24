@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
-import { analyticsApi, farmApi, irrigationApi } from '../api/endpoints'
+import { farmApi, irrigationApi } from '../api/endpoints'
 import type { Parcel, ParcelSchedule } from '../api/types'
 import { BarChart, Gauge } from '../components/charts'
 import { DataTable, type Column } from '../components/DataTable'
@@ -35,7 +35,10 @@ export function PlanificateurSpace() {
     refetchInterval: 120_000,
   })
 
-  const agro = useQuery({ queryKey: ['agro-indicators'], queryFn: () => analyticsApi.agroIndicators() })
+  const applications = useQuery({
+    queryKey: ['applications-campaign'],
+    queryFn: () => irrigationApi.applications(),
+  })
   const balance = useQuery({
     queryKey: ['water-balance', parcelId],
     queryFn: () => irrigationApi.waterBalance(parcelId, 7),
@@ -43,14 +46,20 @@ export function PlanificateurSpace() {
   })
   const rules = useQuery({ queryKey: ['safety-rules'], queryFn: irrigationApi.safetyRules })
 
+  const parcelById = useMemo(() => {
+    const map = new Map<string, Parcel>()
+    ;(parcels.data ?? []).forEach((p) => map.set(p.id, p))
+    return map
+  }, [parcels.data])
+
   const volumeSeries = useMemo(() => {
-    if (!agro.data) return []
-    return [
-      { label: 'Prescrit', value: agro.data.originalVolumeM3 },
-      { label: 'Appliqué', value: agro.data.appliedVolumeM3 },
-      { label: 'Économisé', value: agro.data.savedVolumeM3 },
-    ]
-  }, [agro.data])
+    const applied = (applications.data ?? []).reduce(
+      (sum, a) => sum + a.mmEquivalent * (parcelById.get(a.parcelId)?.areaHa ?? 0) * 10,
+      0,
+    )
+    if (applied === 0) return []
+    return [{ label: 'Appliqué', value: Math.round(applied) }]
+  }, [applications.data, parcelById])
 
   const deficitSeries = useMemo(() => {
     if (!balance.data) return []
@@ -64,12 +73,6 @@ export function PlanificateurSpace() {
       value,
     }))
   }, [balance.data])
-
-  const parcelById = useMemo(() => {
-    const map = new Map<string, Parcel>()
-    ;(parcels.data ?? []).forEach((p) => map.set(p.id, p))
-    return map
-  }, [parcels.data])
 
   const rows = schedule.data ?? []
   const totalDose = rows.reduce((sum, r) => sum + r.doseMm, 0)
@@ -248,36 +251,41 @@ export function PlanificateurSpace() {
         >
           {tab === 'campagne' && (
             <div className="space-y-5">
-              {agro.isLoading && <Spinner />}
-              {agro.error && <ErrorState error={agro.error} />}
-              {agro.data && (
-                <>
-                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                    <Field label="Volume prescrit" value={`${agro.data.originalVolumeM3.toFixed(0)} m³`} />
-                    <Field label="Volume appliqué" value={`${agro.data.appliedVolumeM3.toFixed(0)} m³`} />
-                    <Field label="Économie d'eau" value={`${agro.data.savedVolumeM3.toFixed(0)} m³`} />
-                    <Field label="Taux de couverture" value={`${agro.data.coveragePct.toFixed(1)} %`} />
-                    <Field label="Irrigations" value={String(agro.data.irrigationsCount)} />
-                    <Field label="Dose moyenne" value={`${agro.data.avgDoseMm.toFixed(1)} mm`} />
-                    <Field label="Campagne" value={String(agro.data.campaignYear)} />
-                    <Field
-                      label="Part économisée"
-                      value={
-                        agro.data.originalVolumeM3 > 0
-                          ? `${((agro.data.savedVolumeM3 / agro.data.originalVolumeM3) * 100).toFixed(0)} %`
-                          : '—'
-                      }
-                    />
-                  </div>
-                  {volumeSeries.some((p) => p.value > 0) && (
-                    <div>
-                      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                        Volumes de campagne (m³)
-                      </p>
-                      <BarChart points={volumeSeries} unit="m³" />
-                    </div>
-                  )}
-                </>
+              {applications.isLoading && <Spinner />}
+              {applications.error && <ErrorState error={applications.error} />}
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <Field label="Volume prescrit" value={`${Math.round(totalVolume)} m³`} />
+                <Field
+                  label="Volume appliqué"
+                  value={`${volumeSeries[0]?.value ?? 0} m³`}
+                />
+                <Field
+                  label="Écart"
+                  value={`${Math.max(0, Math.round(totalVolume - (volumeSeries[0]?.value ?? 0)))} m³`}
+                />
+                <Field label="Irrigations déclarées" value={String(applications.data?.length ?? 0)} />
+                <Field label="Dose prescrite totale" value={`${totalDose.toFixed(1)} mm`} />
+                <Field
+                  label="Dose moyenne"
+                  value={
+                    (applications.data?.length ?? 0) > 0
+                      ? `${(
+                          (applications.data ?? []).reduce((s, a) => s + a.mmEquivalent, 0) /
+                          (applications.data?.length ?? 1)
+                        ).toFixed(1)} mm`
+                      : '—'
+                  }
+                />
+                <Field label="Parcelles à risque" value={String(atRisk.length)} />
+                <Field label="En attente d'arbitrage" value={String(pending.length)} />
+              </div>
+              {volumeSeries.some((p) => p.value > 0) && (
+                <div>
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    Volumes de campagne (m³)
+                  </p>
+                  <BarChart points={volumeSeries} unit="m³" />
+                </div>
               )}
             </div>
           )}

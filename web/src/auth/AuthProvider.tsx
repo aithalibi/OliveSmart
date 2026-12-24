@@ -18,6 +18,8 @@ interface AuthState {
   login: (payload: LoginPayload) => Promise<Session>
   register: (payload: RegisterPayload) => Promise<Session>
   logout: () => void
+  /** Recharge le profil apres une modification de roles, sans reconnexion. */
+  refreshSession: () => Promise<void>
   hasRole: (...roles: Role[]) => boolean
 }
 
@@ -84,14 +86,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSession(null)
   }, [])
 
+  const refreshSession = useCallback(async () => {
+    const stored = readSession()
+    if (!stored?.refreshToken) {
+      return
+    }
+    const tokens = await authApi.refresh(stored.refreshToken)
+    writeSession(tokens)
+    setSession(toSession(tokens))
+  }, [])
+
   const hasRole = useCallback(
     (...roles: Role[]) => !!session && roles.some((role) => session.roles.includes(role)),
     [session],
   )
 
   const value = useMemo<AuthState>(
-    () => ({ session, loading, login, register, logout, hasRole }),
-    [session, loading, login, register, logout, hasRole],
+    () => ({ session, loading, login, register, logout, refreshSession, hasRole }),
+    [session, loading, login, register, logout, refreshSession, hasRole],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

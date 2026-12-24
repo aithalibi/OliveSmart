@@ -1,14 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
-import type { Role } from '../api/types'
-
-const REGISTERABLE_ROLES: { value: Role; label: string }[] = [
-  { value: 'EXPLOITANT', label: 'Exploitant' },
-  { value: 'AGRONOME', label: 'Agronome' },
-  { value: 'PLANIFICATEUR', label: 'Planificateur' },
-  { value: 'ML_ENGINEER', label: 'Ingénieur ML' },
-]
 
 export function LoginPage() {
   const { login, register, loading, session } = useAuth()
@@ -17,13 +9,6 @@ export function LoginPage() {
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [roles, setRoles] = useState<Role[]>(['EXPLOITANT'])
-
-  function toggleRole(role: Role) {
-    setRoles((current) =>
-      current.includes(role) ? current.filter((r) => r !== role) : [...current, role],
-    )
-  }
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -39,7 +24,7 @@ export function LoginPage() {
       if (mode === 'login') {
         await login({ email, password })
       } else {
-        await register({ email, password, fullName, roles })
+        await register({ email, password, fullName })
       }
       navigate('/', { replace: true })
     } catch (cause) {
@@ -126,32 +111,10 @@ export function LoginPage() {
           </div>
 
           {mode === 'register' && (
-            <fieldset>
-              <legend className="label">Rôles</legend>
-              <div className="flex flex-wrap gap-2">
-                {REGISTERABLE_ROLES.map((option) => (
-                  <label
-                    key={option.value}
-                    className={`cursor-pointer rounded-full border px-3 py-1 text-sm ${
-                      roles.includes(option.value)
-                        ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
-                        : 'border-slate-300 text-slate-600'
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      className="sr-only"
-                      checked={roles.includes(option.value)}
-                      onChange={() => toggleRole(option.value)}
-                    />
-                    {option.label}
-                  </label>
-                ))}
-              </div>
-              {roles.length === 0 && (
-                <p className="mt-1 text-xs text-rose-600">Sélectionnez au moins un rôle.</p>
-              )}
-            </fieldset>
+            <p className="rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-800">
+              Votre compte est créé avec le rôle <strong>Exploitant</strong>. Un administrateur peut
+              vous attribuer d&apos;autres rôles ensuite.
+            </p>
           )}
 
           {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}

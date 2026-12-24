@@ -5,9 +5,9 @@ spring:
   application:
     name: farm-service
   datasource:
-    url: jdbc:postgresql://localhost:5434/farmdb
-    username: farm_svc
-    password: farm_dev_pwd
+    url: ${FARM_DB_URL:jdbc:postgresql://localhost:5433/farmdb}
+    username: ${FARM_DB_USER:farm_svc}
+    password: ${FARM_DB_PASSWORD:farm_dev_pwd}
   jpa:
     hibernate:
       ddl-auto: validate
@@ -15,18 +15,14 @@ spring:
   flyway:
     enabled: true
     baseline-on-migrate: true
-  rabbitmq:
-    host: localhost
-    port: 5672
-    username: olive
-    password: olive_dev_pwd
 
-eureka:
-  client:
-    service-url:
-      defaultZone: http://localhost:8761/eureka/
-  instance:
-    prefer-ip-address: true
+olivesmart:
+  farm:
+    # Coordonnees du domaine de reference (plaine du Haouz) utilisees par le
+    # generateur de previsions climatologiques
+    weather:
+      latitude: 31.63
+      elevation-m: 460
 
 management:
   endpoints:

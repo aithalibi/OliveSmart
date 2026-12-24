@@ -34,10 +34,9 @@ class ParcelServiceTest {
     private final ProfilRepository profiles = mock(ProfilRepository.class);
     private final AffectationRepository assignments = mock(AffectationRepository.class);
     private final ExploitationService exploitations = mock(ExploitationService.class);
-    private final FarmEventPublisher events = mock(FarmEventPublisher.class);
 
     private final ParcelService service =
-            new ParcelService(parcels, profiles, assignments, exploitations, events);
+            new ParcelService(parcels, profiles, assignments, exploitations);
 
     private UUID ownerId;
 

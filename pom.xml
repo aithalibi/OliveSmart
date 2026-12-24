@@ -18,24 +18,20 @@
     <name>OliveSmart Maroc</name>
     <description>Plateforme d'aide a la decision pour l'irrigation de l'olivier</description>
 
+    <!--
+      Reacteur du MVP OliveSmart : quatre services metier, la passerelle et les
+      modules communs. Les services de la plateforme complete (weather, forecast,
+      sensor, prediction, analytics, notification, alert, monitoring, report)
+      ainsi que la decouverte de services et la messagerie asynchrone ne font
+      pas partie du perimetre et ont ete supprimes du depot.
+    -->
     <modules>
         <module>common/common-domain</module>
         <module>common/common-web</module>
-        <module>common/common-messaging</module>
-        <module>infrastructure/discovery-server</module>
         <module>infrastructure/api-gateway</module>
         <module>services/auth-service</module>
         <module>services/farm-service</module>
-        <module>services/weather-service</module>
-        <module>services/forecast-service</module>
-        <module>services/sensor-service</module>
         <module>services/irrigation-service</module>
-        <module>services/prediction-service</module>
-        <module>services/analytics-service</module>
-        <module>services/notification-service</module>
-        <module>services/alert-service</module>
-        <module>services/monitoring-service</module>
-        <module>services/report-service</module>
     </modules>
 
     <properties>
@@ -46,8 +42,6 @@
         <mapstruct.version>1.6.2</mapstruct.version>
         <jjwt.version>0.12.6</jjwt.version>
         <springdoc.version>2.6.0</springdoc.version>
-        <openpdf.version>2.0.3</openpdf.version>
-        <commons-math3.version>3.6.1</commons-math3.version>
     </properties>
 
     <dependencyManagement>
@@ -68,11 +62,6 @@
             <dependency>
                 <groupId>ma.olivesmart</groupId>
                 <artifactId>common-web</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>ma.olivesmart</groupId>
-                <artifactId>common-messaging</artifactId>
                 <version>${project.version}</version>
             </dependency>
 
@@ -113,16 +102,6 @@
                 <groupId>org.springdoc</groupId>
                 <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
                 <version>${springdoc.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.github.librepdf</groupId>
-                <artifactId>openpdf</artifactId>
-                <version>${openpdf.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>org.apache.commons</groupId>
-                <artifactId>commons-math3</artifactId>
-                <version>${commons-math3.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>

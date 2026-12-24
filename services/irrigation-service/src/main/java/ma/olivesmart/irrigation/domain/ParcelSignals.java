@@ -60,5 +60,3 @@ public record ParcelSignals(
         return weather.isEmpty() ? null : weather.get(0).day();
     }
 }
-
-    /** Vrai si au moins une donnee d'entree est manquante ou perimee. */

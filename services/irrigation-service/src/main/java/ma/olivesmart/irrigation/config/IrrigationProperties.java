@@ -8,16 +8,20 @@ public class IrrigationProperties {
 
     private String modelCode = "fao56-water-balance";
     private String modelVersion = "1.0.0";
-    private String weatherBaseUrl = "http://weather-service";
-    private String forecastBaseUrl = "http://forecast-service";
-    private String sensorBaseUrl = "http://sensor-service";
+    /** Le service de mesures et de previsions est fusionne dans farm-service. */
+    private String forecastBaseUrl = "http://farm-service";
+    private String sensorBaseUrl = "http://farm-service";
     private String parcelBaseUrl = "http://farm-service";
     private int weatherMaxAgeHours = 48;
     private long requestTimeoutMs = 2500;
     private Double defaultQuotaM3Ha = 4500.0;
 
-    /** Service d'inference OLV-3 ; vide desactive le predicteur ML. */
-    private String predictionBaseUrl = "http://prediction-service";
+    /** Worker d'inference Python OLV-3 ; vide desactive le predicteur ML. */
+    private String predictionBaseUrl = "http://ml-inference-service:8097";
+    /** Jeton de service attendu par le worker, vide si le worker n'en exige pas. */
+    private String serviceToken = "";
+    /** Delai maximal d'un appel d'inference, en millisecondes. */
+    private long mlTimeoutMs = 2500;
     /** Horizon servi par le modele entraine. */
     private int mlHorizonDays = 7;
     /** Valeurs de repli du profil agronomique lorsque le service ferme ne repond pas. */
@@ -42,14 +46,6 @@ public class IrrigationProperties {
 
     public void setModelVersion(String modelVersion) {
         this.modelVersion = modelVersion;
-    }
-
-    public String getWeatherBaseUrl() {
-        return weatherBaseUrl;
-    }
-
-    public void setWeatherBaseUrl(String weatherBaseUrl) {
-        this.weatherBaseUrl = weatherBaseUrl;
     }
 
     public String getForecastBaseUrl() {
@@ -108,8 +104,23 @@ public class IrrigationProperties {
         this.predictionBaseUrl = predictionBaseUrl;
     }
 
-    public int getMlHorizonDays() {
-        return mlHorizonDays;
+    public String getServiceToken() {
+        return serviceToken;
+    }
+
+    public void setServiceToken(String serviceToken) {
+        this.serviceToken = serviceToken;
+    }
+
+    public long getMlTimeoutMs() {
+        return mlTimeoutMs;
+    }
+
+    public void setMlTimeoutMs(long mlTimeoutMs) {
+        this.mlTimeoutMs = mlTimeoutMs;
+    }
+
+    public int getMlHorizonDays() {        return mlHorizonDays;
     }
 
     public void setMlHorizonDays(int mlHorizonDays) {

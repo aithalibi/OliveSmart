@@ -32,10 +32,14 @@ import java.util.Map;
 /**
  * Validation des jetons a l'entree de la plateforme.
  *
- * <p>La passerelle verify la signature RS256 avec les cles publiques publiees par
+ * <p>La passerelle verifie la signature RS256 avec les cles publiques publiees par
  * auth-service, puis transmet l'identite aux services internes via des en-tetes
  * {@code X-User-Id} et {@code X-User-Roles}. Les services font confiance a ces
  * en-tetes car seul le reseau interne les produit.</p>
+ *
+ * <p>Les en-tetes {@code X-User-*} recus du client sont systematiquement retires
+ * avant d'etre reecrits : sans ce nettoyage, un appelant pourrait forger une
+ * identite et usurper un autre compte.</p>
  */
 @Component
 public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
@@ -43,6 +47,8 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
     private static final Logger log = LoggerFactory.getLogger(JwtAuthenticationFilter.class);
     private static final AntPathMatcher MATCHER = new AntPathMatcher();
     private static final Duration JWKS_TTL = Duration.ofMinutes(10);
+    private static final String USER_ID_HEADER = "X-User-Id";
+    private static final String USER_ROLES_HEADER = "X-User-Roles";
 
     private final GatewaySecurityProperties properties;
     private final WebClient webClient;
@@ -59,21 +65,37 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         String path = exchange.getRequest().getURI().getPath();
+        ServerWebExchange sanitized = stripIdentityHeaders(exchange);
         if (isPublic(path)) {
-            return chain.filter(exchange);
+            return chain.filter(sanitized);
         }
 
-        String header = exchange.getRequest().getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
+        String header = sanitized.getRequest().getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
         if (header == null || !header.startsWith("Bearer ")) {
-            return unauthorized(exchange, "Jeton d'authentification absent");
+            return unauthorized(sanitized, "Jeton d'authentification absent");
         }
 
         return resolveKeys()
-                .flatMap(keys -> authenticate(exchange, chain, header.substring(7), keys))
+                .flatMap(keys -> authenticate(sanitized, chain, header.substring(7), keys))
                 .onErrorResume(ex -> {
                     log.debug("Echec de validation du jeton", ex);
-                    return unauthorized(exchange, "Jeton invalide ou expire");
+                    return unauthorized(sanitized, "Jeton invalide ou expire");
                 });
+    }
+
+    /** Retire toute identite presentee par le client avant l'ajout de la verifiee. */
+    private ServerWebExchange stripIdentityHeaders(ServerWebExchange exchange) {
+        if (!exchange.getRequest().getHeaders().containsKey(USER_ID_HEADER)
+                && !exchange.getRequest().getHeaders().containsKey(USER_ROLES_HEADER)) {
+            return exchange;
+        }
+        ServerHttpRequest stripped = exchange.getRequest().mutate()
+                .headers(headers -> {
+                    headers.remove(USER_ID_HEADER);
+                    headers.remove(USER_ROLES_HEADER);
+                })
+                .build();
+        return exchange.mutate().request(stripped).build();
     }
 
     private Mono<Void> authenticate(ServerWebExchange exchange, GatewayFilterChain chain,
@@ -88,8 +110,12 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
         List<String> roles = claims.get("roles", List.class);
 
         ServerHttpRequest mutated = exchange.getRequest().mutate()
-                .header("X-User-Id", claims.getSubject())
-                .header("X-User-Roles", roles == null ? "" : String.join(",", roles))
+                .headers(headers -> {
+                    headers.remove(USER_ID_HEADER);
+                    headers.remove(USER_ROLES_HEADER);
+                    headers.set(USER_ID_HEADER, claims.getSubject());
+                    headers.set(USER_ROLES_HEADER, roles == null ? "" : String.join(",", roles));
+                })
                 .build();
 
         return chain.filter(exchange.mutate().request(mutated).build());

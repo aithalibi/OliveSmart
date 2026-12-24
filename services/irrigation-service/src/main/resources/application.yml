@@ -5,9 +5,9 @@ spring:
   application:
     name: irrigation-service
   datasource:
-    url: jdbc:postgresql://localhost:5433/irrigdb
-    username: irrig_svc
-    password: irrig_dev_pwd
+    url: ${IRRIG_DB_URL:jdbc:postgresql://localhost:5433/irrigdb}
+    username: ${IRRIG_DB_USER:irrig_svc}
+    password: ${IRRIG_DB_PASSWORD:irrig_dev_pwd}
   jpa:
     hibernate:
       ddl-auto: validate
@@ -15,42 +15,26 @@ spring:
   flyway:
     enabled: true
     baseline-on-migrate: true
-  rabbitmq:
-    host: localhost
-    port: 5672
-    username: olive
-    password: olive_dev_pwd
-  cloud:
-    openfeign:
-      client:
-        config:
-          default:
-            connectTimeout: 2000
-            readTimeout: 4000
 
 olivesmart:
   irrigation:
     model-code: hybrid-h7
     model-version: 1.0.0
-    prediction-base-url: http://prediction-service
+    # Worker d'inference Python : contrat POST /v1/predict
+    prediction-base-url: ${ML_INFERENCE_URL:http://localhost:8097}
+    service-token: ${ML_SERVICE_TOKEN:}
+    ml-timeout-ms: 2500
     ml-horizon-days: 7
     profile-taw-mm: 85.0
     profile-raw-ratio: 0.5
     profile-kc: 0.65
-    weather-base-url: http://weather-service
-    forecast-base-url: http://forecast-service
-    sensor-base-url: http://sensor-service
-    farm-base-url: http://farm-service
+    # Mesures et previsions sont servies par farm-service dans le MVP
+    forecast-base-url: ${FARM_SERVICE_URL:http://localhost:8083}
+    sensor-base-url: ${FARM_SERVICE_URL:http://localhost:8083}
+    farm-base-url: ${FARM_SERVICE_URL:http://localhost:8083}
     weather-max-age-hours: 48
     request-timeout-ms: 2500
     default-quota-m3-ha: 4500
-
-eureka:
-  client:
-    service-url:
-      defaultZone: http://localhost:8761/eureka/
-  instance:
-    prefer-ip-address: true
 
 management:
   endpoints:

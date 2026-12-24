@@ -28,7 +28,8 @@ public final class AuthDtos {
             @Size(max = 120)
             String fullName,
 
-            @NotEmpty(message = "au moins un role est requis")
+            @Deprecated(forRemoval = true)
+            @Size(max = 10, message = "trop de roles demandes")
             Set<Role> roles
     ) {
     }

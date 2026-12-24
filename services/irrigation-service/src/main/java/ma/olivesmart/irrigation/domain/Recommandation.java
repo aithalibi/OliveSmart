@@ -94,9 +94,20 @@ public class Recommandation {
 
     @Column(name = "generee_le", nullable = false)
     private Instant genereeLe;
-
     @Column(name = "mise_a_jour_le", nullable = false)
     private Instant miseAJourLe;
+
+    /** Source de la dose : ML (worker OLV-3) ou FAO_FALLBACK. */
+    @Column(name = "prediction_source", nullable = false, length = 30)
+    private String predictionSource = "FAO_FALLBACK";
+
+    /** Motif du repli FAO-56, null quand la prediction vient du modele. */
+    @Column(name = "fallback_reason", length = 200)
+    private String fallbackReason;
+
+    /** Horodatage du dernier releve de sonde effectivement utilise. */
+    @Column(name = "input_measured_at")
+    private Instant inputMeasuredAt;
 
     @ElementCollection
     @CollectionTable(name = "recommandation_entree",
@@ -157,8 +168,20 @@ public class Recommandation {
         this.miseAJourLe = now;
     }
 
-    /** Trace l'evaluation d'une regle de securite, dans l'ordre d'application. */
-    public DecisionSecurite addDecision(String regle, String resultat, String detail) {
+    /**
+     * Renseigne la provenance de la prediction.
+     *
+     * @param source         ML ou FAO_FALLBACK
+     * @param fallbackReason motif du repli, null si la prediction vient du modele
+     * @param measuredAt     horodatage du releve de sonde utilise
+     */
+    public void tracerPrediction(String source, String fallbackReason, Instant measuredAt) {
+        this.predictionSource = source;
+        this.fallbackReason = fallbackReason;
+        this.inputMeasuredAt = measuredAt;
+    }
+
+    /** Trace l'evaluation d'une regle de securite, dans l'ordre d'application. */    public DecisionSecurite addDecision(String regle, String resultat, String detail) {
         DecisionSecurite decision = new DecisionSecurite(UUID.randomUUID(), this, regle, resultat,
                 detail, decisions.size());
         decisions.add(decision);
@@ -326,5 +349,17 @@ public class Recommandation {
 
     public List<DecisionSecurite> getDecisions() {
         return List.copyOf(decisions);
+    }
+
+    public String getPredictionSource() {
+        return predictionSource;
+    }
+
+    public String getFallbackReason() {
+        return fallbackReason;
+    }
+
+    public Instant getInputMeasuredAt() {
+        return inputMeasuredAt;
     }
 }
