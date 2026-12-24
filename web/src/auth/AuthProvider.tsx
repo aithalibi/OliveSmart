@@ -91,9 +91,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!stored?.refreshToken) {
       return
     }
-    const tokens = await authApi.refresh(stored.refreshToken)
-    writeSession(tokens)
-    setSession(toSession(tokens))
+    try {
+      const tokens = await authApi.refresh(stored.refreshToken)
+      writeSession(tokens)
+      setSession(toSession(tokens))
+    } catch {
+      // Le refresh est lui aussi perime : la session locale doit disparaitre,
+      // sinon l'interface continue d'afficher un compte que l'API refuse.
+      writeSession(null)
+      setSession(null)
+    }
   }, [])
 
   const hasRole = useCallback(

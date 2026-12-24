@@ -1,4 +1,4 @@
-import { accessToken, writeSession } from './session'
+import { accessToken, readSession, writeSession } from './session'
 
 /** Erreur API portant le code métier RFC 7807 renvoyé par les services. */
 export class ApiError extends Error {
@@ -27,24 +27,71 @@ async function parseError(response: Response): Promise<ApiError> {
   }
 }
 
-export async function request<T>(
-  path: string,
-  init: RequestInit & { anonymous?: boolean } = {},
-): Promise<T> {
+/**
+ * Les jetons d'acces vivent 30 minutes : on tente un renouvellement silencieux
+ * avant de considerer la session perdue. Un seul refresh est en cours a la fois,
+ * sinon deux appels concurrents consommeraient le meme refresh token.
+ */
+let refreshInFlight: Promise<boolean> | null = null
+
+function tryRefresh(): Promise<boolean> {
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      const stored = readSession()
+      if (!stored?.refreshToken) {
+        return false
+      }
+      try {
+        const response = await fetch(`${BASE_URL}/api/v1/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ refreshToken: stored.refreshToken }),
+        })
+        if (!response.ok) {
+          return false
+        }
+        writeSession((await response.json()) as { accessToken: string; refreshToken: string })
+        return true
+      } catch {
+        return false
+      } finally {
+        refreshInFlight = null
+      }
+    })()
+  }
+  return refreshInFlight
+}
+
+function buildHeaders(init: RequestInit, withAuth: boolean): Headers {
   const headers = new Headers(init.headers)
   headers.set('Accept', 'application/json')
   if (init.body) {
     headers.set('Content-Type', 'application/json')
   }
-  if (!init.anonymous) {
+  if (withAuth) {
     const token = accessToken()
     if (token) {
       headers.set('Authorization', `Bearer ${token}`)
     }
   }
+  return headers
+}
 
-  const response = await fetch(`${BASE_URL}${path}`, { ...init, headers })
-  if (response.status === 401 && !init.anonymous) {
+export async function request<T>(
+  path: string,
+  init: RequestInit & { anonymous?: boolean } = {},
+): Promise<T> {
+  const withAuth = !init.anonymous
+  let response = await fetch(`${BASE_URL}${path}`, { ...init, headers: buildHeaders(init, withAuth) })
+
+  if (response.status === 401 && withAuth && (await tryRefresh())) {
+    response = await fetch(`${BASE_URL}${path}`, { ...init, headers: buildHeaders(init, withAuth) })
+    if (response.ok) {
+      return response.status === 204 ? (undefined as T) : ((await response.json()) as T)
+    }
+  }
+
+  if (response.status === 401 && withAuth) {
     writeSession(null)
     window.location.assign('/login')
     throw new ApiError(401, 'UNAUTHENTICATED', 'Session expirée')

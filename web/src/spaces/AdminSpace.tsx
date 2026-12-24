@@ -18,7 +18,7 @@ export function AdminSpace() {
   const farms = useQuery({ queryKey: ['farms'], queryFn: farmApi.list })
   const me = useQuery({
     queryKey: ['auth-user', userId],
-    queryFn: () => authApi.user(userId!),
+    queryFn: () => authApi.user(userId as string),
     enabled: !!userId,
   })
   const createFarm = useMutation({
@@ -32,7 +32,7 @@ export function AdminSpace() {
   })
 
   const changeRoles = useMutation({
-    mutationFn: (roles: Role[]) => authApi.changeRoles(userId!, roles),
+    mutationFn: (roles: Role[]) => authApi.changeRoles(userId as string, roles),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['auth-user', userId] })
       // Le jeton porte les roles : il faut en emettre un nouveau pour que
@@ -45,7 +45,7 @@ export function AdminSpace() {
   const myRoles = me.data?.roles ?? []
 
   function toggleRole(role: Role) {
-    if (!userId) return
+    if (!userId || changeRoles.isPending) return
     const next = myRoles.includes(role) ? myRoles.filter((r) => r !== role) : [...myRoles, role]
     if (next.length > 0) {
       changeRoles.mutate(next)
