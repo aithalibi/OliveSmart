@@ -172,7 +172,7 @@ export interface RecommendationTrace {
   recommendation: Recommendation
   inputs: string[]
   appliedRules: string[]
-  security: DecisionSecurite[]
+  securityDecisions: DecisionSecurite[]
 }
 
 export interface WaterBalance {

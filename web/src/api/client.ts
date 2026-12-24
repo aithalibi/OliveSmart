@@ -102,7 +102,12 @@ export async function request<T>(
   if (response.status === 204) {
     return undefined as T
   }
-  return (await response.json()) as T
+  const payload = await response.json()
+  // Spring Data serialise les pages en { value, Count } : le front manipule des tableaux.
+  if (payload && typeof payload === 'object' && Array.isArray((payload as { value?: unknown }).value)) {
+    return (payload as { value: unknown }).value as T
+  }
+  return payload as T
 }
 
 export const http = {

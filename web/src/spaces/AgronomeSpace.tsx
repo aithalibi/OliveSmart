@@ -33,7 +33,7 @@ function traceSteps(trace: RecommendationTrace): TimelineStep[] {
   const steps: TimelineStep[] = [
     {
       title: 'Collecte des signaux',
-      detail: trace.inputs.join(' · '),
+      detail: (trace.inputs ?? []).join(' · '),
       state: 'done',
       meta: 'météo · sonde · parcelle',
     },
@@ -50,7 +50,7 @@ function traceSteps(trace: RecommendationTrace): TimelineStep[] {
       detail: `${r.doseMm} mm [${r.intervalLowMm} – ${r.intervalHighMm}] mm`,
       state: 'done',
     },
-    ...trace.security.map<TimelineStep>((rule) => ({
+    ...(trace.securityDecisions ?? []).map<TimelineStep>((rule) => ({
       title: rule.rule.replace(/_/g, ' ').toLowerCase(),
       detail: rule.detail,
       state: RULE_STATE[rule.outcome] ?? 'pending',
@@ -109,7 +109,7 @@ function TracePanel({ id }: { id: string }) {
         <div className="rounded-xl bg-slate-50 p-4">
           <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Entrées du calcul</p>
           <ul className="space-y-1 font-mono text-xs text-slate-600">
-            {trace.data.inputs.map((line) => (
+            {(trace.data.inputs ?? []).map((line) => (
               <li key={line}>{line}</li>
             ))}
           </ul>
@@ -323,8 +323,9 @@ export function AgronomeSpace() {
     enabled: parcelIds.length > 0,
   })
 
-  const pending =
-    recos.data?.filter((r) => r.status === 'EN_ATTENTE_VALIDATION' || r.status === 'BLOQUEE') ?? []
+  // Seul EN_ATTENTE_VALIDATION est decidable : le domaine refuse une BLOQUEE
+  // (Recommandation.decider -> RECOMMANDATION_STATUT_INVALIDE).
+  const pending = recos.data?.filter((r) => r.status === 'EN_ATTENTE_VALIDATION') ?? []
   const blocked = recos.data?.filter((r) => r.status === 'BLOQUEE') ?? []
   const staleParcels = (schedule.data ?? []).filter((s) => s.sensorStale)
 
@@ -398,14 +399,22 @@ export function AgronomeSpace() {
       align: 'right',
       render: (r) => (
         <div className="flex justify-end gap-1">
-          <button type="button" className="btn-ghost px-2 py-1 text-xs" onClick={() => setDetail(r)}>
+          <button
+            type="button"
+            className="btn-ghost px-2 py-1 text-xs"
+            onClick={(event) => {
+              event.stopPropagation()
+              setDetail(r)
+            }}
+          >
             Traçabilité
           </button>
-          {(r.status === 'EN_ATTENTE_VALIDATION' || r.status === 'BLOQUEE') && (
+          {r.status === 'EN_ATTENTE_VALIDATION' && (
             <button
               type="button"
               className="btn-primary px-2 py-1 text-xs"
-              onClick={() => {
+              onClick={(event) => {
+                event.stopPropagation()
                 setError(null)
                 setDecision(r)
               }}
