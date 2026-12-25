@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
-import type { Role } from '../api/types'
+import { describeRoles, type Role } from '../api/types'
 
 interface NavItem {
   to: string
@@ -56,7 +56,7 @@ export function AppShell() {
         <header className="flex items-center justify-between gap-4 border-b border-slate-200 bg-white px-5 py-3">
           <div>
             <p className="text-sm font-medium text-slate-800">{session?.fullName || session?.email}</p>
-            <p className="text-xs text-slate-500">{session?.roles.join(' · ')}</p>
+            <p className="text-xs text-slate-500">{describeRoles(session?.roles ?? [])}</p>
           </div>
           <button
             type="button"

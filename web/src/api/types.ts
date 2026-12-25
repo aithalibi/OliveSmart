@@ -4,6 +4,29 @@ export type Role = 'EXPLOITANT' | 'AGRONOME' | 'PLANIFICATEUR' | 'ML_ENGINEER' |
 
 export const ROLES: Role[] = ['EXPLOITANT', 'AGRONOME', 'PLANIFICATEUR', 'ML_ENGINEER', 'ADMIN', 'SERVICE']
 
+/** Libellés lisibles, pour les en-têtes et les écrans d'administration. */
+export const ROLE_LABELS: Record<Role, string> = {
+  EXPLOITANT: 'Exploitant',
+  AGRONOME: 'Agronome',
+  PLANIFICATEUR: 'Planificateur',
+  ML_ENGINEER: 'Ingénieur ML',
+  ADMIN: 'Administrateur',
+  SERVICE: 'Service',
+}
+
+/**
+ * Un compte ADMIN cumule souvent EXPLOITANT (rôle attribué à l'amorçage) tout en
+ * accédant à tous les espaces. On affiche donc « Administrateur (tous les espaces) »
+ * plutôt que la liste brute des rôles, qui laisse croire à une erreur d'attribution.
+ */
+export function describeRoles(roles: Role[]): string {
+  if (roles.includes('ADMIN')) {
+    return 'Administrateur (tous les espaces)'
+  }
+  const labels = roles.filter((role) => role !== 'SERVICE').map((role) => ROLE_LABELS[role])
+  return labels.length > 0 ? labels.join(' · ') : 'Aucun rôle'
+}
+
 export interface Session {
   accessToken: string
   refreshToken: string

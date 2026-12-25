@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { farmApi, irrigationApi } from '../api/endpoints'
-import type { ParcelSchedule } from '../api/types'
+import { ROLE_LABELS, type ParcelSchedule } from '../api/types'
 import { useAuth } from '../auth/AuthProvider'
 import { BarChart } from '../components/charts'
 import { DataTable, type Column } from '../components/DataTable'
@@ -115,11 +115,13 @@ export function DashboardPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-1">
-          {session?.roles.map((role) => (
-            <span key={role} className="badge bg-olive-50 text-olive-700">
-              {role.replace(/_/g, ' ').toLowerCase()}
-            </span>
-          ))}
+          {(session?.roles ?? [])
+            .filter((role) => role !== 'SERVICE')
+            .map((role) => (
+              <span key={role} className="badge bg-olive-50 text-olive-700">
+                {ROLE_LABELS[role]}
+              </span>
+            ))}
         </div>
       </div>
 

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { authApi, farmApi } from '../api/endpoints'
-import { ROLES, type Role } from '../api/types'
+import { ROLE_LABELS, ROLES, type Role } from '../api/types'
 import { useAuth } from '../auth/AuthProvider'
 import { currentUserId } from '../auth/currentUser'
 import { Card, EmptyState, ErrorState, Notice, Spinner } from '../components/ui'
@@ -170,7 +170,7 @@ export function AdminSpace() {
                     disabled={changeRoles.isPending}
                     onChange={() => toggleRole(role)}
                   />
-                  {role}
+                  {ROLE_LABELS[role]}
                 </label>
               ))}
             </div>

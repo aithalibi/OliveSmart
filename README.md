@@ -744,6 +744,13 @@ Administration, ou directement avec `POST /api/v1/auth/users/{id}/roles`.
 > **Attention** — l'écran « Rôles du compte » de l'espace Administration modifie le compte
 > **connecté**. Retirer `ADMIN` à ce compte vous ferme l'accès à l'administration.
 
+> **Pourquoi l'administrateur porte aussi `EXPLOITANT` ?** `BootstrapAdmin` attribue le couple
+> `{ADMIN, EXPLOITANT}` : l'administration est ainsi utilisable dès le premier démarrage, même sur
+> une base vide, sans devoir s'auto-inscrire d'abord. `ADMIN` figure déjà dans les rôles autorisés
+> de chacun des cinq espaces, donc ce second rôle n'ajoute aucun droit : il sert uniquement de
+> repli. L'interface affiche pour cette raison « Administrateur (tous les espaces) » au lieu de la
+> liste brute des rôles.
+
 > **Le `.env` est à la racine du dépôt, pas dans `infrastructure/docker`.** Compose ne lit par
 > défaut que le `.env` placé à côté du fichier compose : en lançant `docker compose` à la main
 > depuis `infrastructure/docker`, il faut ajouter `--env-file ../../.env`, sinon
