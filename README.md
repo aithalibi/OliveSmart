@@ -88,10 +88,10 @@ Versions et usage de chaque brique : [Stack technique détaillée](#stack-techni
 
 ## Architecture logicielle
 
-![Architecture OliveSmart : une passerelle, quatre microservices, le worker ML, PostgreSQL et RabbitMQ](docs/architecture-olivesmart.png)
+![Architecture Docker d'OliveSmart : applications clientes, API Gateway, cinq services métier, Event Bus et bases PostgreSQL](docs/architecture-olivesmart.png)
 
-Un point d'entrée unique, quatre microservices métier, le worker ML et trois services
-d'infrastructure.
+Un point d'entrée unique, cinq services métier, et trois briques d'infrastructure pour servir les
+applications clientes.
 
 ```
                      navigateur
@@ -1017,7 +1017,7 @@ Le front se vérifie avec `cd web; npm run build` (`tsc -b` sous `noUnusedLocals
 | Notebook d'entraînement | Features, réglage des hyperparamètres, métriques par horizon, quantiles conformes | `services/ml-inference-service/` |
 | Contrat du worker ML | Entrées, sorties, règles métier, procédure de réentraînement | [docs/ML_INFERENCE.md](docs/ML_INFERENCE.md) |
 | Plan de réalisation | Découpage en phases, critères d'acceptation, tests de non-régression | [docs/PLAN.md](docs/PLAN.md) |
-| Diagramme d'architecture | Une passerelle, quatre microservices, worker ML, PostgreSQL, RabbitMQ | [docs/architecture-olivesmart.png](docs/architecture-olivesmart.png) |
+| Diagramme d'architecture | Applications clientes, API Gateway, cinq services métier, Event Bus, bases PostgreSQL | [docs/architecture-olivesmart.png](docs/architecture-olivesmart.png) |
 | Captures d'écran | Les cinq espaces de la PWA | [docs/captures/](docs/captures/) |
 
 ---
@@ -1040,6 +1040,8 @@ Le front se vérifie avec `cd web; npm run build` (`tsc -b` sous `noUnusedLocals
 **Équipe**
 
 - Yasmine Ait Halibi ([@aithalibi](https://github.com/aithalibi))
+- Chaima Qchiine
+- Zakaria Ait Elhaj
 
 **Encadrement :** EMSI Marrakech — filière SAI-7.
 
