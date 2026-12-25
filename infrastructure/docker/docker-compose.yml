@@ -112,6 +112,10 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/authdb
       SPRING_DATASOURCE_USERNAME: auth_svc
       SPRING_DATASOURCE_PASSWORD: auth_dev_pwd
+      # BootstrapAdmin ne cree un compte que si aucun administrateur n'existe
+      # encore et si le mot de passe est fourni (jamais de valeur par defaut).
+      BOOTSTRAP_ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
     depends_on:
       postgres:
         condition: service_healthy

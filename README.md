@@ -1,9 +1,8 @@
 # OliveSmart Maroc
 
-**Plateforme microservices de recommandation de dose d'irrigation à court terme pour l'oléiculture marocaine.**
+*Transformer des signaux de terrain incomplets en une dose d'irrigation journalière explicable*
 
-Bilan hydrique FAO-56, garde-fous agronomiques et modèle hybride de machine learning,
-exposés derrière une passerelle unique et consommés par une PWA multi-espaces.
+**EMSI Marrakech · SAI-7 · Sujet 2.8**
 
 [![Java](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)](https://openjdk.org/projects/jdk/21/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3.5-6DB33F?logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
@@ -16,27 +15,6 @@ exposés derrière une passerelle unique et consommés par une PWA multi-espaces
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![scikit-learn](https://img.shields.io/badge/scikit--learn-1.10-F7931E?logo=scikitlearn&logoColor=white)](https://scikit-learn.org/)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
-
----
-
-## Sommaire
-
-- [Vue d'ensemble](#vue-densemble)
-- [Pourquoi OliveSmart ?](#pourquoi-olivesmart-)
-- [Architecture logicielle](#architecture-logicielle)
-- [Fonctionnalités](#fonctionnalités)
-- [Moteur scientifique](#moteur-scientifique)
-- [Stack technique](#stack-technique)
-- [Structure du projet](#structure-du-projet)
-- [Configuration Docker](#configuration-docker)
-- [Démarrage](#démarrage)
-- [API](#api)
-- [Parcours de démonstration](#parcours-de-démonstration)
-- [Front PWA](#front-pwa)
-- [Tests](#tests)
-- [Contribution](#contribution)
-- [Contact](#contact)
-- [Licence](#licence)
 
 ---
 
@@ -57,31 +35,63 @@ Le système est volontairement **résilient par conception** : aucune dépendanc
 échouer une recommandation. Une panne du worker Python dégrade la provenance
 (`prediction_source = FAO_FALLBACK`) sans interrompre le service.
 
----
-
 ## Pourquoi OliveSmart ?
 
-- **Décision explicable** — chaque dose est le résultat d'une chaîne nommée
-  (`SignalCollector → Predictor → DoseGuardRails → Recommendation`), pas d'une boîte noire.
-- **Dégradation gracieuse** — modèle ML, repli FAO-56, et blocage explicite si la sonde est muette
-  depuis plus de 3 jours (règle issue du rapport de recherche).
-- **Garde-fous agronomiques** — plafond journalier, pluie significative, quota parcellaire,
-  seuil de dose négligeable, appliqués **dans un ordre sémantiquement significatif**.
-- **Multi-acteurs** — cinq espaces (Exploitant, Agronome, Planificateur, Admin, Moteur ML)
-  filtrés par le rôle porté dans le jeton.
-- **Sécurité centralisée** — JWT RS256 validé une seule fois à la passerelle, identité propagée
-  aux services internes par en-têtes de confiance ; chaque service applique ses propres
-  autorisations avec `@EnableMethodSecurity`.
-- **Huit conteneurs seulement** — pas d'annuaire de services, pas de plateforme d'orchestration :
-  un MVP que l'on peut lire, lancer et comprendre en une commande.
-- **Bus d'événements ciblé** — RabbitMQ porte exactement deux événements métier d'audit, hors du
-  chemin critique : une décision ou une irrigation reste valide même broker éteint.
+### Décision explicable
+Chaque dose est le résultat d'une chaîne nommée
+(`SignalCollector → Predictor → DoseGuardRails → Recommendation`), pas d'une boîte noire.
+
+### Dégradation gracieuse
+Modèle ML, repli FAO-56, et blocage explicite si la sonde est muette depuis plus de 3 jours
+(règle issue du rapport de recherche).
+
+### Garde-fous agronomiques
+Plafond journalier, pluie significative, quota parcellaire, seuil de dose négligeable,
+appliqués **dans un ordre sémantiquement significatif**.
+
+### Multi-acteurs
+Cinq espaces (Exploitant, Agronome, Planificateur, Admin, Moteur ML) filtrés par le rôle porté
+dans le jeton, derrière une seule PWA.
+
+### Sécurité centralisée
+JWT RS256 validé une seule fois à la passerelle, identité propagée aux services internes par
+en-têtes de confiance ; chaque service applique ses propres autorisations avec
+`@EnableMethodSecurity`.
+
+### Empreinte minimale
+Neuf conteneurs seulement — pas d'annuaire de services, pas de plateforme d'orchestration :
+un MVP que l'on peut lire, lancer et comprendre en une commande.
+
+### Bus d'événements ciblé
+RabbitMQ porte exactement deux événements métier d'audit, hors du chemin critique : une décision
+ou une irrigation reste valide même broker éteint.
+
+## Stack technique
+
+![Java](https://img.shields.io/badge/Java_21-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring_Boot_3.3.5-6DB33F?style=for-the-badge&logo=springboot&logoColor=white)
+![Spring Cloud Gateway](https://img.shields.io/badge/Spring_Cloud_Gateway-6DB33F?style=for-the-badge&logo=spring&logoColor=white)
+![Maven](https://img.shields.io/badge/Maven-C71A36?style=for-the-badge&logo=apachemaven&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL_16-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)
+![RabbitMQ](https://img.shields.io/badge/RabbitMQ_3.13-FF6600?style=for-the-badge&logo=rabbitmq&logoColor=white)
+![React](https://img.shields.io/badge/React_18-61DAFB?style=for-the-badge&logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript_5.5-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite_5-646CFF?style=for-the-badge&logo=vite&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS_3-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white)
+![scikit-learn](https://img.shields.io/badge/scikit--learn_1.10-F7931E?style=for-the-badge&logo=scikitlearn&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker_Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)
+
+Versions et usage de chaque brique : [Stack technique détaillée](#stack-technique-détaillée).
 
 ---
 
 ## Architecture logicielle
 
-Huit conteneurs, un point d'entrée unique.
+![Architecture OliveSmart : une passerelle, quatre microservices, le worker ML, PostgreSQL et RabbitMQ](docs/architecture-olivesmart.png)
+
+Un point d'entrée unique, quatre microservices métier, le worker ML et trois services
+d'infrastructure.
 
 ```
                      navigateur
@@ -132,6 +142,39 @@ sur le chemin critique de la recommandation.
 | `web` | 3000 | PWA React (Exploitant / Agronome / Planificateur / Admin / ML) | — |
 | `postgres` | 5432 (interne) | Instance unique hébergeant `authdb`, `farmdb`, `irrigdb` | — |
 
+L'interface est entièrement en français. Les cinq espaces sont des **vues filtrées par rôle** d'une
+seule PWA : il n'y a pas un front par rôle, ni un microservice par rôle.
+
+### Captures d'écran
+
+#### Connexion
+
+![Page de connexion OliveSmart, avec les onglets Connexion et Créer un compte](docs/captures/01-login.png)
+
+#### Tableau de bord de l'exploitant
+
+![Tableau de bord : indicateurs, dernières doses recommandées, provenance des doses et planning 7 jours](docs/captures/02-dashboard-exploitant.png)
+
+#### Espace exploitant : parcelles, bilan hydrique et mesures terrain
+
+![Espace exploitant avec la parcelle sélectionnée, le bilan hydrique et les onglets de saisie](docs/captures/03-espace-exploitant.png)
+
+#### Espace agronome : file de validation et traçabilité
+
+![File de validation agronome avec les recommandations en attente et leur historique de décision](docs/captures/04-espace-agronome.png)
+
+#### Espace planificateur : volumes de campagne
+
+![Espace planificateur affichant les volumes par parcelle et le planning des tours d'eau](docs/captures/05-espace-planificateur.png)
+
+#### Moteur ML : état du worker et variables utilisées
+
+![Espace moteur ML affichant la version du modèle, sa source active et ses garde-fous](docs/captures/06-espace-ml.png)
+
+#### Administration : exploitations et rôles
+
+![Espace administration listant les exploitations avec leur propriétaire et les rôles du compte](docs/captures/07-espace-admin.png)
+
 **Rôles applicatifs** : `EXPLOITANT`, `AGRONOME`, `PLANIFICATEUR`, `ML_ENGINEER`, `ADMIN`,
 plus le rôle technique `SERVICE` réservé aux appels inter-services.
 
@@ -174,9 +217,33 @@ irrigation-service ──publish──▶ olivesmart.events (topic)
 `RabbitEventPublisher` intercepte `RuntimeException`, incrémente un compteur d'échecs et journalise
 un avertissement ; la réponse HTTP reste `200`. Ce comportement est vérifié dans le plan de tests.
 
-**Interrupteur** — `olivesmart.messaging.enabled=false` remplace le publieur par un no-op et
+`interrupteur` — `olivesmart.messaging.enabled=false` remplace le publieur par un no-op et
 n'enregistre aucune file. Le service démarre alors sans broker, ce qui protège les tests isolés
 et les exécutions hors ligne.
+
+---
+
+## Sommaire
+
+- [Vue d'ensemble](#vue-densemble)
+- [Pourquoi OliveSmart ?](#pourquoi-olivesmart-)
+- [Architecture logicielle](#architecture-logicielle)
+  - [Captures d'écran](#captures-décran)
+  - [Bus d'événements](#bus-dévénements)
+- [Fonctionnalités](#fonctionnalités)
+- [Moteur scientifique](#moteur-scientifique)
+  - [Étude de machine learning](#étude-de-machine-learning)
+- [Stack technique détaillée](#stack-technique-détaillée)
+- [Structure du projet](#structure-du-projet)
+- [Configuration Docker](#configuration-docker)
+- [Démarrage](#démarrage)
+- [API](#api)
+- [Parcours de démonstration](#parcours-de-démonstration)
+- [Front PWA](#front-pwa)
+- [Tests](#tests)
+- [Documents](#documents)
+- [Contact](#contact)
+- [Licence](#licence)
 
 ---
 
@@ -256,11 +323,44 @@ injoignable, il retombe sur le modèle FAO-56 local : le système ne tombe jamai
 Détails, contrat HTTP, règles métier et procédure de réentraînement :
 [docs/ML_INFERENCE.md](docs/ML_INFERENCE.md).
 
+### Étude de machine learning
+
+Le pipeline compare plusieurs familles de modèles sur le même jeu de test saisonnier (campagnes
+2022–2024) afin de mesurer l'apport réel du machine learning par rapport au bilan hydrique seul.
+La cible est la **dose nécessaire sur 7 jours (mm)** ; le protocole est décrit dans
+[docs/ML_INFERENCE.md](docs/ML_INFERENCE.md).
+
+| Modèle | Famille | Rôle dans le système |
+|---|---|---|
+| Climatologie naïve | Référence | Borne basse — moyenne saisonnière, aucun signal |
+| FAO-56 sans sonde (bilan seul) | Déterministe | Repli hors ligne |
+| FAO-56 + sonde (recalage) | Déterministe | Repli hors ligne, sonde disponible |
+| Random Forest | ML pur | Comparaison |
+| Gradient Boosting | ML pur | Comparaison |
+| **Hybride FAO-56 + boosting résiduel** | Hybride | **Servi par `ml-inference-service`** |
+
+Les métriques produites par le notebook pour chaque modèle, chaque graine et chaque horizon
+(3, 7 et 14 jours) sont : `MAE`, `RMSE`, `R²`, leur variante restreinte à la saison d'irrigation,
+le `Biais_saison`, le taux de **sous-irrigation risquée** (`Sous_irrig_%`, dose prédite inférieure
+de plus de `1.5 × horizon` à la dose nécessaire) et la **sur-irrigation moyenne** (`Sur_irrig_mm`).
+
+Les valeurs exactes par horizon sont figées dans le bundle servi, pas dans ce dépôt : elles
+dépendent de la graine et de la version du jeu météo. Pour les afficher sur votre installation :
+
+```bash
+curl http://localhost:8080/api/v1/irrigation/model-status
+```
+
+La réponse expose la `version` du modèle (`olv3-1.0-seed42`), les hyperparamètres retenus, les
+bornes conformes (`qLowMm`, `qHighMm`, `qSafetyMm`) et les métriques enregistrées à
+l'entraînement. Un écart entre l'API et le notebook supérieur à `0.5 mm` de RMSE saisonnier
+signale une désynchronisation des artefacts.
+
 ---
 
-## Stack technique
+## Stack technique détaillée
 
-### Backend
+#### Backend
 | Technologie | Usage |
 |---|---|
 | Java 21 (Temurin) | Langage des quatre services et de la passerelle |
@@ -272,7 +372,7 @@ Détails, contrat HTTP, règles métier et procédure de réentraînement :
 | Maven 3.9 | Build multi-modules |
 | JJWT (RS256) | Signature et validation des jetons |
 
-### Frontend
+#### Frontend
 | Technologie | Usage |
 |---|---|
 | React 18 + TypeScript 5.5 | Interface |
@@ -281,14 +381,14 @@ Détails, contrat HTTP, règles métier et procédure de réentraînement :
 | Tailwind CSS 3 | Styles |
 | `vite-plugin-pwa` | Manifest et service worker |
 
-### Données
+#### Données
 | Technologie | Usage |
 |---|---|
 | PostgreSQL 16 | Trois bases logiques dans une instance unique |
 | RabbitMQ 3.13 | Bus d'événements d'audit (`olivesmart.events`) |
 | Docker Compose | Orchestration des neuf conteneurs |
 
-### Machine Learning
+#### Machine Learning
 | Technologie | Usage |
 |---|---|
 | FastAPI + Uvicorn | Worker d'inférence (`services/ml-inference-service`) |
@@ -317,7 +417,10 @@ OliveSmart/
 ├── scripts/
 │   └── demo-seed.ps1                # jeu de démonstration complet
 ├── web/                             # PWA React + Vite
+├── start.sh                         # build + démarrage + attente de santé
 └── docs/
+    ├── architecture-olivesmart.png  # diagramme d'architecture
+    ├── captures/                    # captures d'écran de la PWA
     ├── PLAN.md                      # Plan de réalisation détaillé
     └── ML_INFERENCE.md              # Contrat du worker Python
 ```
@@ -546,44 +649,127 @@ ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]
 
 ### Prérequis
 
-- **JDK 21** (Temurin)
-- **Maven 3.9+**
-- **Node.js 20+** (front)
-- **Docker** + Docker Compose
-- **Python 3.11+** (uniquement pour régénérer les artefacts ML)
-- ~4 Go de RAM pour l'ensemble des conteneurs + services
+- **Docker** avec Compose v2, et ~4 Go de RAM libre
+- **Git** pour récupérer le code
+- Un navigateur
 
-### 1. Tout lancer avec Docker
+JDK, Maven, Node.js et les bibliothèques Python sont installés **dans les images Docker** : rien
+d'autre n'est nécessaire pour lancer la plateforme.
+
+### Installation
+
+1. **Cloner le dépôt**
+
+   ```bash
+   git clone https://github.com/aithalibi/OliveSmart.git
+   cd OliveSmart
+   ```
+
+2. **Construire et démarrer**
+
+   ```bash
+   sh start.sh
+   ```
+
+Le script génère un `.env` avec des secrets aléatoires, régénère `models/bundle.pkl` s'il est
+absent, construit les images, attend la santé des neuf conteneurs, puis vérifie que la passerelle
+répond. Le premier lancement télécharge les dépendances Maven et peut prendre plusieurs minutes.
+
+> **Windows.** `start.sh` s'exécute sous Git Bash ou WSL. Sinon, utiliser la séquence Docker
+> manuelle ci-dessous.
 
 ```bash
-git clone https://github.com/aithalibi/OliveSmart.git
 cd OliveSmart/infrastructure/docker
 docker compose up -d --build
 ```
 
-C'est la seule commande nécessaire : les neuf conteneurs démarrent avec leurs bases créées
-automatiquement. Le premier build télécharge les dépendances Maven et peut prendre plusieurs
-minutes.
+Si le port 3000 est déjà pris : `PORT_APP=8090 sh start.sh`. Pour arrêter en conservant les
+données : `sh start.sh --down`.
 
-Reconstruire un seul service après une modification :
+### Usage
 
-```bash
-docker compose up -d --build irrigation-service
-docker compose logs -f --tail 100 irrigation-service
-```
+1. **Ouvrir l'application**
 
-### 2. Construction Java seule
+   - PWA : <http://localhost:3000>
+   - API Gateway : <http://localhost:8080>
+   - Console RabbitMQ : <http://localhost:15672> (`olive` / `olive_dev_pwd`)
+
+2. **État des conteneurs**
+
+   ```bash
+   cd infrastructure/docker
+   docker compose ps
+   ```
+
+3. **Journaux d'un service**
+
+   ```bash
+   docker compose logs -f --tail 100 irrigation-service
+   ```
+
+4. **Reconstruire un seul service après une modification**
+
+   ```bash
+   docker compose up -d --build irrigation-service
+   ```
+
+5. **Vérifier la chaîne de bout en bout**
+
+   ```bash
+   powershell -ExecutionPolicy Bypass -File ./scripts/demo-seed.ps1
+   ```
+
+6. **Arrêter**
+
+   ```bash
+   docker compose down            # les volumes sont conservés
+   docker compose down -v         # repartir de bases vides
+   ```
+
+### Comptes de démonstration
+
+`scripts/demo-seed.ps1` crée un compte multi-rôles et un scénario complet. Les comptes suivants
+sont disponibles après exécution du script et/ou du bootstrap :
+
+| Rôle | Adresse e-mail | Mot de passe |
+|---|---|---|
+| Administrateur (tous les espaces) | `admin@olivesmart.ma` | valeur générée dans `.env` |
+| Exploitant | `exploitant@olivesmart.ma` | `Exploitant2026!` |
+| Agronome | `agronome@olivesmart.ma` | `Agronome2026!` |
+| Démonstration (multi-rôles) | `demo.prof@olivesmart.ma` | `DemoOLIVE2026!` |
+
+Les rôles `PLANIFICATEUR` et `ML_ENGINEER` s'obtiennent en attribuant le rôle depuis l'espace
+Administration, ou directement avec `POST /api/v1/auth/users/{id}/roles`.
+
+> **Attention** — l'écran « Rôles du compte » de l'espace Administration modifie le compte
+> **connecté**. Retirer `ADMIN` à ce compte vous ferme l'accès à l'administration.
+
+> **Le `.env` est à la racine du dépôt, pas dans `infrastructure/docker`.** Compose ne lit par
+> défaut que le `.env` placé à côté du fichier compose : en lançant `docker compose` à la main
+> depuis `infrastructure/docker`, il faut ajouter `--env-file ../../.env`, sinon
+> `BOOTSTRAP_ADMIN_PASSWORD` arrive vide et aucun administrateur n'est créé. `start.sh` s'en
+> charge déjà.
+
+> **Un administrateur existant n'est jamais remplacé.** Si un `ADMIN` est déjà en base avec un
+> autre mot de passe, `BootstrapAdmin` ne fait rien et `start.sh` affiche « mot de passe :
+> inconnu ». Pour repartir d'un compte neuf : `sh start.sh --down`, puis
+> `docker compose --env-file .env -f infrastructure/docker/docker-compose.yml down -v`, puis
+> `sh start.sh`.
+
+### Construction Java seule
+
+Pour compiler et tester hors Docker :
 
 ```bash
 mvn clean install -DskipTests
 ```
 
-Produit six modules : `common-domain`, `common-web`, `api-gateway`, `auth-service`, `farm-service`,
-`irrigation-service`.
+Produit six modules : `common-domain`, `common-web`, `common-messaging`, `api-gateway`,
+`auth-service`, `farm-service`, `irrigation-service`.
 
-### 3. Lancement local (hors conteneurs)
+### Lancement local (hors conteneurs)
 
-L'ordre n'importe plus : il n'y a ni Eureka ni bus de messages. Démarrer PostgreSQL
+Il n'y a ni Eureka ni bus obligatoire : l'ordre de démarrage n'importe pas. Démarrer PostgreSQL
 (`docker compose up -d postgres`), puis dans quatre terminaux :
 
 ```bash
@@ -619,9 +805,11 @@ export BOOTSTRAP_ADMIN_EMAIL=admin@olivesmart.ma
 export BOOTSTRAP_ADMIN_PASSWORD='<mot de passe de 10 caracteres minimum>'
 ```
 
-Sans ces variables, le service démarre normalement mais ne crée aucun compte. Les inscriptions
-libres (`POST /api/v1/auth/register`) ne peuvent porter que le rôle `EXPLOITANT` ; les autres rôles
-s'attribuent ensuite par un administrateur via `POST /api/v1/auth/users/{id}/roles`.
+Sans ces variables, le service démarre normalement mais ne crée aucun compte. `start.sh` les
+renseigne automatiquement à partir du `.env` qu'il génère, puis vérifie la connexion et recrée
+`auth-service` au besoin. Les inscriptions libres (`POST /api/v1/auth/register`) ne peuvent
+porter que le rôle `EXPLOITANT` ; les autres rôles s'attribuent ensuite par un administrateur via
+`POST /api/v1/auth/users/{id}/roles`.
 
 > **Jetons après redémarrage.** Faute de `olivesmart.auth.private-key-path`, `auth-service`
 > génère une paire RSA éphémère à chaque démarrage : les jetons déjà émis deviennent invalides et
@@ -821,6 +1009,19 @@ Le front se vérifie avec `cd web; npm run build` (`tsc -b` sous `noUnusedLocals
 
 ---
 
+## Documents
+
+| Document | Contenu | Emplacement |
+|---|---|---|
+| Rapport de recherche | *Water-Balance, Machine-Learning and Hybrid Models for Short-Term Olive Irrigation Dose Recommendation: A Simulator-Based Comparison* | à déposer dans `docs/rapport/` |
+| Notebook d'entraînement | Features, réglage des hyperparamètres, métriques par horizon, quantiles conformes | `services/ml-inference-service/` |
+| Contrat du worker ML | Entrées, sorties, règles métier, procédure de réentraînement | [docs/ML_INFERENCE.md](docs/ML_INFERENCE.md) |
+| Plan de réalisation | Découpage en phases, critères d'acceptation, tests de non-régression | [docs/PLAN.md](docs/PLAN.md) |
+| Diagramme d'architecture | Une passerelle, quatre microservices, worker ML, PostgreSQL, RabbitMQ | [docs/architecture-olivesmart.png](docs/architecture-olivesmart.png) |
+| Captures d'écran | Les cinq espaces de la PWA | [docs/captures/](docs/captures/) |
+
+---
+
 ## Contribution
 
 1. Créer une branche depuis `main` : `git checkout -b feat/ma-fonctionnalite`.
@@ -836,8 +1037,20 @@ Le front se vérifie avec `cd web; npm run build` (`tsc -b` sous `noUnusedLocals
 **Dépôt** — <https://github.com/aithalibi/OliveSmart>
 **Suivi** — ouvrir une *issue* sur le dépôt pour tout bug ou demande.
 
+**Équipe**
+
+- Yasmine Ait Halibi ([@aithalibi](https://github.com/aithalibi))
+
+**Encadrement :** EMSI Marrakech — filière SAI-7.
+
 ---
 
 ## Licence
 
 Projet académique — usage de recherche.
+
+---
+
+**OliveSmart** — Transformer des signaux de terrain incomplets en une dose d'irrigation journalière
+explicable
+
