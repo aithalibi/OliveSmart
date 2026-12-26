@@ -13,7 +13,7 @@ export default defineConfig({
       manifest: {
         name: 'OliveSmart Maroc',
         short_name: 'OliveSmart',
-        description: "Recommandation d'irrigation oleicole au Maroc",
+        description: "Recommandation d'irrigation oléicole au Maroc",
         lang: 'fr',
         theme_color: '#4d7c0f',
         background_color: '#f8fafc',

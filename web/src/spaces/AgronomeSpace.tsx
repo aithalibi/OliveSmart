@@ -450,7 +450,7 @@ export function AgronomeSpace() {
       render: (s) => (s.status ? `${s.doseMm} mm` : '—'),
     },
     {
-      key: 'deficit',
+      key: 'Déficit',
       header: 'Déficit Dr',
       align: 'right',
       hideOnMobile: true,

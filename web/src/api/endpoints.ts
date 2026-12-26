@@ -143,7 +143,7 @@ export const irrigationApi = {
   },
 }
 
-// Sondes et meteo sont servies par farm-service depuis le MVP.
+// Sondes et météo sont servies par farm-service depuis le MVP.
 export const sensorApi = {
   list: (parcelId: string) => request<SensorView[]>(`/api/v1/sensors/parcels/${parcelId}`),
   freshness: (parcelId: string) =>

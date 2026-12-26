@@ -28,7 +28,7 @@ export class ErrorBoundary extends Component<Props, State> {
         <div className="rounded-lg border border-red-200 bg-red-50 p-6">
           <h1 className="text-lg font-semibold text-red-800">Une erreur d'affichage est survenue</h1>
           <p className="mt-2 text-sm text-red-700">
-            La page n'a pas pu etre rendue. Vos donnees sont intactes ; rechargez le tableau de bord pour
+            La page n'a pas pu être rendue. Vos données sont intactes ; rechargez le tableau de bord pour
             reprendre.
           </p>
           <pre className="mt-4 max-h-40 overflow-auto rounded bg-white/70 p-3 text-xs text-red-900">

@@ -138,7 +138,7 @@ export function PlanificateurSpace() {
         ),
     },
     {
-      key: 'deficit',
+      key: 'Déficit',
       header: 'Dr / D*',
       align: 'right',
       hideOnMobile: true,
