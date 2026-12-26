@@ -1,8 +1,8 @@
 # OliveSmart Maroc
 
-*Transformer des signaux de terrain incomplets en une dose d'irrigation journalière explicable*
+*Turning incomplete field signals into an explainable daily irrigation dose*
 
-**EMSI Marrakech · SAI-7 · Sujet 2.8**
+**EMSI Marrakech · SAI-7 · Topic 2.8**
 
 [![Java](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)](https://openjdk.org/projects/jdk/21/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3.5-6DB33F?logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
@@ -18,55 +18,54 @@
 
 ---
 
-## Vue d'ensemble
+## Overview
 
-L'oléiculture marocaine consomme l'essentiel de son eau d'irrigation en période de pointe estivale,
-alors que les relevés de sondes sont rares et que les prévisions météo locales sont peu fiables.
-**OliveSmart** transforme ces signaux incomplets en une **dose d'irrigation journalière exploitable**,
-accompagnée d'un intervalle de confiance et d'une traçabilité complète de la décision.
+Moroccan olive growing consumes the bulk of its irrigation water during the summer peak, while
+probe readings are sparse and local weather forecasts are unreliable. **OliveSmart** turns these
+incomplete signals into an **actionable daily irrigation dose**, together with a confidence
+interval and full traceability of the decision.
 
-Le moteur scientifique implémente le travail de recherche
-*« Water-Balance, Machine-Learning and Hybrid Models for Short-Term Olive Irrigation Dose
-Recommendation: A Simulator-Based Comparison »* : bilan hydrique **FAO-56 Penman-Monteith**,
-modèle **hybride** (FAO-56 + boosting résiduel sur quantiles conformes) et repli déterministe
-lorsque l'inférence n'est pas disponible.
+The scientific engine implements the research work
+*"Water-Balance, Machine-Learning and Hybrid Models for Short-Term Olive Irrigation Dose
+Recommendation: A Simulator-Based Comparison"*: **FAO-56 Penman-Monteith** water balance, a
+**hybrid** model (FAO-56 + residual boosting on conformal quantiles), and a deterministic fallback
+whenever inference is unavailable.
 
-Le système est volontairement **résilient par conception** : aucune dépendance ne peut faire
-échouer une recommandation. Une panne du worker Python dégrade la provenance
-(`prediction_source = FAO_FALLBACK`) sans interrompre le service.
+The system is deliberately **resilient by design**: no single dependency can make a recommendation
+fail. A Python worker outage degrades the provenance (`prediction_source = FAO_FALLBACK`) without
+interrupting the service.
 
-## Pourquoi OliveSmart ?
+## Why OliveSmart?
 
-### Décision explicable
-Chaque dose est le résultat d'une chaîne nommée
-(`SignalCollector → Predictor → DoseGuardRails → Recommendation`), pas d'une boîte noire.
+### Explainable decision
+Every dose is the output of a named chain
+(`SignalCollector → Predictor → DoseGuardRails → Recommendation`), not a black box.
 
-### Dégradation gracieuse
-Modèle ML, repli FAO-56, et blocage explicite si la sonde est muette depuis plus de 3 jours
-(règle issue du rapport de recherche).
+### Graceful degradation
+ML model, FAO-56 fallback, and an explicit block when the probe has been silent for more than
+three days (a rule taken from the research report).
 
-### Garde-fous agronomiques
-Plafond journalier, pluie significative, quota parcellaire, seuil de dose négligeable,
-appliqués **dans un ordre sémantiquement significatif**.
+### Agronomic guard rails
+Daily cap, significant rainfall, parcel quota, negligible-dose threshold, applied **in a
+semantically meaningful order**.
 
-### Multi-acteurs
-Cinq espaces (Exploitant, Agronome, Planificateur, Admin, Moteur ML) filtrés par le rôle porté
-dans le jeton, derrière une seule PWA.
+### Multiple actors
+Five spaces (Operator, Agronomist, Planner, Admin, ML Engine) filtered by the role carried in the
+token, behind a single PWA.
 
-### Sécurité centralisée
-JWT RS256 validé une seule fois à la passerelle, identité propagée aux services internes par
-en-têtes de confiance ; chaque service applique ses propres autorisations avec
-`@EnableMethodSecurity`.
+### Centralised security
+JWT RS256 validated exactly once at the gateway, identity propagated to internal services through
+trusted headers; each service enforces its own authorisations with `@EnableMethodSecurity`.
 
-### Empreinte minimale
-Neuf conteneurs seulement — pas d'annuaire de services, pas de plateforme d'orchestration :
-un MVP que l'on peut lire, lancer et comprendre en une commande.
+### Minimal footprint
+Nine containers only — no service registry, no orchestration platform: an MVP you can read, run
+and understand with a single command.
 
-### Bus d'événements ciblé
-RabbitMQ porte exactement deux événements métier d'audit, hors du chemin critique : une décision
-ou une irrigation reste valide même broker éteint.
+### Targeted event bus
+RabbitMQ carries exactly two audit business events, off the critical path: a decision or an
+irrigation remains valid even with the broker down.
 
-## Stack technique
+## Tech stack
 
 ![Java](https://img.shields.io/badge/Java_21-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white)
 ![Spring Boot](https://img.shields.io/badge/Spring_Boot_3.3.5-6DB33F?style=for-the-badge&logo=springboot&logoColor=white)
@@ -82,164 +81,141 @@ ou une irrigation reste valide même broker éteint.
 ![scikit-learn](https://img.shields.io/badge/scikit--learn_1.10-F7931E?style=for-the-badge&logo=scikitlearn&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker_Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)
 
-Versions et usage de chaque brique : [Stack technique détaillée](#stack-technique-détaillée).
+Versions and the role of each brick: [Detailed tech stack](#detailed-tech-stack).
 
 ---
 
-## Architecture logicielle
+## Software architecture
 
-![Architecture Docker d'OliveSmart : applications clientes, API Gateway, cinq services métier, Event Bus et bases PostgreSQL](docs/architecture-olivesmart.png)
-
-Un point d'entrée unique, cinq services métier, et trois briques d'infrastructure pour servir les
-applications clientes.
+A single entry point, five business services, and three infrastructure bricks serving the client
+applications.
 
 ```
-                     navigateur
-                         │
-              ┌──────────▼───────────┐
-              │   web (nginx)   3000 │   PWA React
-              └──────────┬───────────┘
-                         │ /api
-              ┌──────────▼───────────┐
-              │  api-gateway    8080 │   JWT RS256, routage, X-User-*
-              └──────────┬───────────┘
-                         │
-        ┌────────────────┼─────────────────┐
-        │                │                 │
-┌───────▼──────┐ ┌───────▼───────┐ ┌───────▼────────────┐
-│ auth         │ │ farm          │ │ irrigation         │
-│ 8082         │ │ 8083          │ │ 8089  (cœur)       │
-│ authdb       │ │ farmdb        │ │ irrigdb            │
-└──────────────┘ └───────┬───────┘ └───────┬────────────┘
-                         │                 │ HTTP /v1/predict
-                         │        ┌────────▼─────────────┐
-                         │        │ ml-inference  8097   │
-                         │        │ FastAPI + OLV-3      │
-                         │        └──────────────────────┘
-                         │                 │ AMQP (événements d'audit)
-                         │        ┌────────▼─────────────┐
-                         │        │ rabbitmq      5672   │
-                         │        │ console      15672   │
-                         │        └──────────────────────┘
-                 ┌───────▼───────────────────────────────┐
-                 │ postgres : authdb · farmdb · irrigdb  │
-                 └───────────────────────────────────────┘
+                        browser
+                           │
+                ┌──────────▼───────────┐
+                │   web (nginx)   3000 │   React PWA
+                └──────────┬───────────┘
+                           │ /api
+                ┌──────────▼───────────┐
+                │  api-gateway    8080 │   JWT RS256, routing, X-User-*
+                └──────────┬───────────┘
+                           │
+          ┌────────────────┼─────────────────┐
+          │                │                 │
+  ┌───────▼──────┐ ┌───────▼───────┐ ┌───────▼────────────┐
+  │ auth         │ │ farm          │ │ irrigation         │
+  │ 8082         │ │ 8083          │ │ 8089  (core)       │
+  │ authdb       │ │ farmdb        │ │ irrigdb            │
+  └──────────────┘ └───────┬───────┘ └───────┬────────────┘
+                           │                 │ HTTP /v1/predict
+                           │        ┌────────▼─────────────┐
+                           │        │ ml-inference  8097   │
+                           │        │ FastAPI + OLV-3      │
+                           │        └──────────────────────┘
+                           │                 │ AMQP (audit events)
+                           │        ┌────────▼─────────────┐
+                           │        │ rabbitmq      5672   │
+                           │        │ console      15672   │
+                           │        └──────────────────────┘
+                   ┌───────▼───────────────────────────────┐
+                   │ postgres : authdb · farmdb · irrigdb  │
+                   └───────────────────────────────────────┘
 ```
 
-Les mesures terrain (relevés météo, sondes d'humidité, prévisions) ont été **absorbées par
-`farm-service`** : elles sont le plus proche parent de la parcelle et évitent deux sauts réseau
-sur le chemin critique de la recommandation.
+Field measurements (weather observations, humidity probes, forecasts) were **absorbed into
+`farm-service`**: they are the closest relative of the parcel and avoid two network hops on the
+critical path of the recommendation.
 
-| Module | Port | Rôle | Base de données |
+| Module | Port | Role | Database |
 |---|---|---|---|
-| `auth-service` | 8082 | Comptes, rôles, émission JWT RS256, JWKS | `authdb` |
-| `farm-service` | 8083 | Exploitations, parcelles, profil agronomique, affectations, **mesures terrain** | `farmdb` |
-| `irrigation-service` | 8089 | **Cœur scientifique** : recommandation, décision, bilan hydrique, garde-fous | `irrigdb` |
-| `ml-inference-service` | 8097 | Worker FastAPI servant les artefacts OLV-3 | — (`bundle.pkl`) |
-| `rabbitmq` | 5672 / 15672 | Bus d'événements : publication et audit des décisions d'irrigation | — (`rabbitmq-data`) |
-| `redis` | 6379 (interne) | Réservé (cache partagé), non branché par le code actuel | — (`redis-data`) |
-| `api-gateway` | 8080 | Point d'entrée, routage, validation JWT | — |
-| `web` | 3000 | PWA React (Exploitant / Agronome / Planificateur / Admin / ML) | — |
-| `postgres` | 5432 (interne) | Instance unique hébergeant `authdb`, `farmdb`, `irrigdb` | — |
+| `auth-service` | 8082 | Accounts, roles, RS256 JWT issuance, JWKS | `authdb` |
+| `farm-service` | 8083 | Farms, parcels, agronomic profile, assignments, **field measurements** | `farmdb` |
+| `irrigation-service` | 8089 | **Scientific core**: recommendation, decision, water balance, guard rails | `irrigdb` |
+| `ml-inference-service` | 8097 | FastAPI worker serving the OLV-3 artefacts | — (`bundle.pkl`) |
+| `rabbitmq` | 5672 / 15672 | Event bus: publication and audit of irrigation decisions | — (`rabbitmq-data`) |
+| `redis` | 6379 (internal) | Reserved (shared cache), not wired by the current code | — (`redis-data`) |
+| `api-gateway` | 8080 | Entry point, routing, JWT validation | — |
+| `web` | 3000 | React PWA (Operator / Agronomist / Planner / Admin / ML) | — |
+| `postgres` | 5432 (internal) | Single instance hosting `authdb`, `farmdb`, `irrigdb` | — |
 
-L'interface est entièrement en français. Les cinq espaces sont des **vues filtrées par rôle** d'une
-seule PWA : il n'y a pas un front par rôle, ni un microservice par rôle.
+The user interface is entirely in French. The five spaces are **role-filtered views** of a single
+PWA: there is no one front end per role, and no one microservice per role.
 
-### Captures d'écran
+### Demo
 
-#### Connexion
+> 🎥 **Demo video** — *[ insert the link to the demonstration video here ]*
 
-![Page de connexion OliveSmart, avec les onglets Connexion et Créer un compte](docs/captures/01-login.png)
+A full walkthrough of the platform: signing in, creating a farm and a parcel, entering field
+measurements, requesting a recommendation, validating it as an agronomist, declaring the actual
+irrigation, and reading the traceability of the decision.
 
-#### Tableau de bord de l'exploitant
+### Application roles
 
-![Tableau de bord : indicateurs, dernières doses recommandées, provenance des doses et planning 7 jours](docs/captures/02-dashboard-exploitant.png)
+`EXPLOITANT`, `AGRONOME`, `PLANIFICATEUR`, `ML_ENGINEER`, `ADMIN`, plus the technical `SERVICE`
+role reserved for inter-service calls.
 
-#### Espace exploitant : parcelles, bilan hydrique et mesures terrain
+**Shared libraries**
 
-![Espace exploitant avec la parcelle sélectionnée, le bilan hydrique et les onglets de saisie](docs/captures/03-espace-exploitant.png)
-
-#### Espace agronome : file de validation et traçabilité
-
-![File de validation agronome avec les recommandations en attente et leur historique de décision](docs/captures/04-espace-agronome.png)
-
-#### Espace planificateur : volumes de campagne
-
-![Espace planificateur affichant les volumes par parcelle et le planning des tours d'eau](docs/captures/05-espace-planificateur.png)
-
-#### Moteur ML : état du worker et variables utilisées
-
-![Espace moteur ML affichant la version du modèle, sa source active et ses garde-fous](docs/captures/06-espace-ml.png)
-
-#### Administration : exploitations et rôles
-
-![Espace administration listant les exploitations avec leur propriétaire et les rôles du compte](docs/captures/07-espace-admin.png)
-
-**Rôles applicatifs** : `EXPLOITANT`, `AGRONOME`, `PLANIFICATEUR`, `ML_ENGINEER`, `ADMIN`,
-plus le rôle technique `SERVICE` réservé aux appels inter-services.
-
-**Bibliothèques communes**
-
-| Module | Contenu |
+| Module | Content |
 |---|---|
-| `common-domain` | FAO-56 Penman-Monteith, `DoseGuardRails`, constantes agronomiques, textures de sol |
-| `common-web` | Gestion d'erreurs RFC 7807, `TraceIdFilter`, filtre d'authentification passerelle |
-| `common-messaging` | Événements métier, topologie RabbitMQ, publication tolérante aux pannes |
+| `common-domain` | FAO-56 Penman-Monteith, `DoseGuardRails`, agronomic constants, soil textures |
+| `common-web` | RFC 7807 error handling, `TraceIdFilter`, gateway authentication filter |
+| `common-messaging` | Business events, RabbitMQ topology, failure-tolerant publishing |
 
-Les onze modules hors périmètre (`alert`, `analytics`, `forecast`, `monitoring`, `notification`,
-`prediction`, `report`, `sensor`, `weather`, `discovery-server`) ont été supprimés du dépôt : le
-MVP ne conserve que les neuf conteneurs décrits ci-dessus.
+The eleven out-of-scope modules (`alert`, `analytics`, `forecast`, `monitoring`, `notification`,
+`prediction`, `report`, `sensor`, `weather`, `discovery-server`) were removed from the repository:
+the MVP keeps only the nine containers described above.
 
-### Bus d'événements
+### Event bus
 
-OliveSmart reste majoritairement **synchrone** : le chemin critique (l'exploitant demande une
-dose, il l'obtient) ne passe jamais par le bus. RabbitMQ ne transporte que deux **événements
-d'audit**, publiés *après* la persistance de la transaction métier.
+OliveSmart remains mostly **synchronous**: the critical path (the operator asks for a dose, they
+get it) never goes through the bus. RabbitMQ only carries two **audit events**, published *after*
+the business transaction has been persisted.
 
 ```
 irrigation-service ──publish──▶ olivesmart.events (topic)
                                      │
-              irrigation.recommandation.validee ──▶ olivesmart.irrigation.decisions
-              irrigation.recommandation.rejetee ──▶     (1 consommateur)
-              irrigation.application.declaree   ──▶ olivesmart.irrigation.applications
-                                                        (1 consommateur)
+             irrigation.recommandation.validee ──▶ olivesmart.irrigation.decisions
+             irrigation.recommandation.rejetee ──▶     (1 consumer)
+             irrigation.application.declaree   ──▶ olivesmart.irrigation.applications
+                                                       (1 consumer)
 ```
 
-| Élément | Valeur |
+| Element | Value |
 |---|---|
 | Exchange | `olivesmart.events` (topic, durable) |
 | Routing keys | `irrigation.recommandation.validee` · `irrigation.recommandation.rejetee` · `irrigation.application.declaree` |
-| Files | `olivesmart.irrigation.decisions` · `olivesmart.irrigation.applications` |
-| Sérialisation | JSON (`Jackson2JsonMessageConverter`) — jamais Java serialisé |
+| Queues | `olivesmart.irrigation.decisions` · `olivesmart.irrigation.applications` |
+| Serialisation | JSON (`Jackson2JsonMessageConverter`) — never Java serialised |
 | Console | <http://localhost:15672> (`olive` / `olive_dev_pwd`) |
 
-**Principe de conception** — un broker injoignable ne doit jamais faire échouer un cas d'usage.
-`RabbitEventPublisher` intercepte `RuntimeException`, incrémente un compteur d'échecs et journalise
-un avertissement ; la réponse HTTP reste `200`. Ce comportement est vérifié dans le plan de tests.
+**Design principle** — an unreachable broker must never make a use case fail.
+`RabbitEventPublisher` catches `RuntimeException`, increments a failure counter and logs a warning;
+the HTTP response stays `200`. This behaviour is covered by the test plan.
 
-`interrupteur` — `olivesmart.messaging.enabled=false` remplace le publieur par un no-op et
-n'enregistre aucune file. Le service démarre alors sans broker, ce qui protège les tests isolés
-et les exécutions hors ligne.
+`switch` — `olivesmart.messaging.enabled=false` replaces the publisher with a no-op and registers
+no queue. The service then starts without a broker, which protects isolated tests and offline runs.
 
 ---
 
-## Sommaire
+## Table of contents
 
-- [Vue d'ensemble](#vue-densemble)
-- [Pourquoi OliveSmart ?](#pourquoi-olivesmart-)
-- [Architecture logicielle](#architecture-logicielle)
-  - [Captures d'écran](#captures-décran)
-  - [Bus d'événements](#bus-dévénements)
-- [Fonctionnalités](#fonctionnalités)
-- [Moteur scientifique](#moteur-scientifique)
-  - [Étude de machine learning](#étude-de-machine-learning)
-- [Stack technique détaillée](#stack-technique-détaillée)
-- [Structure du projet](#structure-du-projet)
-- [Configuration Docker](#configuration-docker)
-- [Démarrage](#démarrage)
+- [Overview](#overview)
+- [Why OliveSmart?](#why-olivesmart)
+- [Software architecture](#software-architecture)
+  - [Demo](#demo)
+  - [Event bus](#event-bus)
+- [Features](#features)
+- [Scientific engine](#scientific-engine)
+  - [Machine learning study](#machine-learning-study)
+- [Detailed tech stack](#detailed-tech-stack)
+- [Project structure](#project-structure)
+- [Docker configuration](#docker-configuration)
+- [Getting started](#getting-started)
 - [API](#api)
-- [Parcours de démonstration](#parcours-de-démonstration)
-- [Front PWA](#front-pwa)
+- [Demo walkthrough](#demo-walkthrough)
+- [PWA front end](#pwa-front-end)
 - [Tests](#tests)
 - [Documents](#documents)
 - [Contact](#contact)
@@ -247,220 +223,218 @@ et les exécutions hors ligne.
 
 ---
 
-## Fonctionnalités
+## Features
 
 ### Irrigation
-- Recommandation de dose par parcelle et par horizon (`1–14` jours), avec intervalle de confiance.
-- Bilan hydrique FAO-56 Penman-Monteith, ET₀ calculée puis convertie en déficit net.
-- Provenance systématiquement enregistrée (`ML` ou `FAO_FALLBACK`) avec la cause du repli.
-- Décision agronome (`VALIDEE` / `REJETEE`) obligatoire avant toute déclaration d'irrigation.
-- Déclaration d'irrigation réelle (durée, débit) convertie en volume et en lame d'eau.
+- Per-parcel dose recommendation over a horizon (`1–14` days), with a confidence interval.
+- FAO-56 Penman-Monteith water balance, ET₀ computed then converted into a net deficit.
+- Provenance systematically recorded (`ML` or `FAO_FALLBACK`) together with the fallback cause.
+- Mandatory agronomist decision (`VALIDEE` / `REJETEE`) before any irrigation declaration.
+- Actual irrigation declaration (duration, flow rate) converted into volume and water depth.
 
-### Données terrain
-- Exploitations, parcelles, profil agronomique (texture de sol, stade cultural, quota).
-- Sondes d'humidité avec fraîcheur des mesures (`/freshness`) et blocage au-delà de 3 jours.
-- Relevés météo journaliers et prévisions climatologiques déterministes du Haouz.
+### Field data
+- Farms, parcels, agronomic profile (soil texture, growth stage, quota).
+- Humidity probes with measurement freshness (`/freshness`) and blocking beyond 3 days.
+- Daily weather observations and deterministic climatological forecasts for the Haouz.
 
-### Plateforme
-- Inscription libre limitée au rôle `EXPLOITANT` (protection contre l'escalade de privilèges).
-- Attribution des autres rôles par un administrateur.
-- Erreurs normalisées **RFC 7807** (`application/problem+json`) avec un code métier stable.
-- PWA installable, fonctionnant hors ligne pour la coquille applicative.
-- Santé de la chaîne exposée : `/actuator/health` par service, `/api/v1/irrigation/model-status`.
+### Platform
+- Open sign-up limited to the `EXPLOITANT` role (protection against privilege escalation).
+- Other roles assigned by an administrator.
+- **RFC 7807** normalised errors (`application/problem+json`) with a stable business code.
+- Installable PWA, working offline for the application shell.
+- Chain health exposed: `/actuator/health` per service, `/api/v1/irrigation/model-status`.
 
 ---
 
-## Moteur scientifique
+## Scientific engine
 
 ```
 SignalCollector  ──▶  Predictor  ──▶  DoseGuardRails  ──▶  Recommendation
- (agrégation         (bilan          (plafond, pluie,      (persistance
-  résiliente)         hydrique        quota, seuil)         + événement)
-                      FAO-56)
+ (resilient           (FAO-56         (cap, rainfall,      (persistence
+  aggregation)         water           quota, threshold)    + event)
+                       balance)
 ```
 
-**1. Bilan hydrique** — `WaterBalancePredictor` calcule le déficit net sur l'horizon demandé à
-partir de l'ET₀ et de la pluie efficace :
+**1. Water balance** — `WaterBalancePredictor` computes the net deficit over the requested horizon
+from ET₀ and effective rainfall:
 
 ```
-ETc = Kc × ET₀          avec Kc = 0.70 (doy 121–304, saison d'irrigation) sinon 0.65
-Pe  = 0.8 × P           si P > 5 mm, sinon 0
-Déficit = Σ ETc − Σ Pe
+ETc = Kc × ET₀          with Kc = 0.70 (doy 121–304, irrigation season) else 0.65
+Pe  = 0.8 × P           if P > 5 mm, else 0
+Deficit = Σ ETc − Σ Pe
 ```
 
-**2. Garde-fous** — `DoseGuardRails` applique quatre règles, **dans un ordre sémantiquement
-significatif** :
+**2. Guard rails** — `DoseGuardRails` applies four rules, **in a semantically meaningful order**:
 
-| Ordre | Règle | Effet |
+| Order | Rule | Effect |
 |---|---|---|
-| 1 | Plafond journalier | dose ≤ 9 mm/j |
-| 2 | Pluie significative | si pluie ≥ 15 mm → dose divisée par 2 |
-| 3 | Quota parcellaire | dose contrainte au quota (m³/ha) |
-| 4 | Dose négligeable | si dose < 2 mm → 0 (éviter l'irrigation marginale) |
+| 1 | Daily cap | dose ≤ 9 mm/day |
+| 2 | Significant rainfall | if rainfall ≥ 15 mm → dose halved |
+| 3 | Parcel quota | dose constrained to the quota (m³/ha) |
+| 4 | Negligible dose | if dose < 2 mm → 0 (avoid marginal irrigation) |
 
-Le résultat est arrondi au dixième.
+The result is rounded to one decimal place.
 
-**3. Intervalle de confiance** — ±25 % par défaut, **doublé** lorsque les signaux sont dégradés.
+**3. Confidence interval** — ±25 % by default, **doubled** when the signals are degraded.
 
-**Fixtures ET₀ vérifiées** (lat 31.63, doy/rH/u2/Rs donnés) :
+**Verified ET₀ fixtures** (lat 31.63, doy/rH/u2/Rs given):
 
-| Cas | ET₀ attendu |
+| Case | Expected ET₀ |
 |---|---|
 | doy 200, 28/38/19 °C, RH 45 %, u2 3.0, Rs 28 | **8.533441 mm** |
 | doy 20 | **1.850970 mm** |
 | doy 120 | **5.769417 mm** |
 | doy 210 | **11.015229 mm** |
 
-> Le coefficient `0.77 × Rs` du rayonnement net courtes longueurs d'onde est **volontairement**
-> conservé tel quel : il reproduit fidèlement le notebook de recherche d'origine.
+> The `0.77 × Rs` shortwave net radiation coefficient is **deliberately** kept as-is: it faithfully
+> reproduces the original research notebook.
 
-**Extension ML** — `ml-inference-service` sert un **vrai modèle entraîné**. Le moteur hybride
-(FAO-56 + boosting résiduel, quantiles conformes) est produit par
-`OLV3_NOTEBOOK_UNIQUE_v2_remarques_corrige.ipynb` et exposé par un worker FastAPI.
-`irrigation-service` projette les 32 variables d'entrée et appelle ce worker via REST ; s'il est
-injoignable, il retombe sur le modèle FAO-56 local : le système ne tombe jamais en panne.
+**ML extension** — `ml-inference-service` serves a **real trained model**. The hybrid engine
+(FAO-56 + residual boosting, conformal quantiles) is produced by
+`OLV3_NOTEBOOK_UNIQUE_v2_remarques_corrige.ipynb` and exposed by a FastAPI worker.
+`irrigation-service` projects the 32 input features and calls this worker over REST; if it is
+unreachable, it falls back to the local FAO-56 model: the system never goes down.
 
-Détails, contrat HTTP, règles métier et procédure de réentraînement :
+Details, HTTP contract, business rules and retraining procedure:
 [docs/ML_INFERENCE.md](docs/ML_INFERENCE.md).
 
-### Étude de machine learning
+### Machine learning study
 
-Le pipeline compare plusieurs familles de modèles sur le même jeu de test saisonnier (campagnes
-2022–2024) afin de mesurer l'apport réel du machine learning par rapport au bilan hydrique seul.
-La cible est la **dose nécessaire sur 7 jours (mm)** ; le protocole est décrit dans
+The pipeline compares several model families on the same seasonal test set (2022–2024 campaigns) in
+order to measure the real contribution of machine learning compared with the water balance alone.
+The target is the **required dose over 7 days (mm)**; the protocol is described in
 [docs/ML_INFERENCE.md](docs/ML_INFERENCE.md).
 
-| Modèle | Famille | Rôle dans le système |
+| Model | Family | Role in the system |
 |---|---|---|
-| Climatologie naïve | Référence | Borne basse — moyenne saisonnière, aucun signal |
-| FAO-56 sans sonde (bilan seul) | Déterministe | Repli hors ligne |
-| FAO-56 + sonde (recalage) | Déterministe | Repli hors ligne, sonde disponible |
-| Random Forest | ML pur | Comparaison |
-| Gradient Boosting | ML pur | Comparaison |
-| **Hybride FAO-56 + boosting résiduel** | Hybride | **Servi par `ml-inference-service`** |
+| Naive climatology | Baseline | Lower bound — seasonal average, no signal |
+| FAO-56 without probe (balance only) | Deterministic | Offline fallback |
+| FAO-56 + probe (recalibration) | Deterministic | Offline fallback, probe available |
+| Random Forest | Pure ML | Comparison |
+| Gradient Boosting | Pure ML | Comparison |
+| **Hybrid FAO-56 + residual boosting** | Hybrid | **Served by `ml-inference-service`** |
 
-Les métriques produites par le notebook pour chaque modèle, chaque graine et chaque horizon
-(3, 7 et 14 jours) sont : `MAE`, `RMSE`, `R²`, leur variante restreinte à la saison d'irrigation,
-le `Biais_saison`, le taux de **sous-irrigation risquée** (`Sous_irrig_%`, dose prédite inférieure
-de plus de `1.5 × horizon` à la dose nécessaire) et la **sur-irrigation moyenne** (`Sur_irrig_mm`).
+The metrics produced by the notebook for each model, each seed and each horizon (3, 7 and 14 days)
+are: `MAE`, `RMSE`, `R²`, their variant restricted to the irrigation season, `Bias_season`, the
+**risky under-irrigation** rate (`Under_irrig_%`, predicted dose more than `1.5 × horizon` below
+the required dose) and the **average over-irrigation** (`Over_irrig_mm`).
 
-Les valeurs exactes par horizon sont figées dans le bundle servi, pas dans ce dépôt : elles
-dépendent de la graine et de la version du jeu météo. Pour les afficher sur votre installation :
+The exact values per horizon are frozen inside the served bundle, not in this repository: they
+depend on the seed and on the version of the weather dataset. To display them on your installation:
 
 ```bash
 curl http://localhost:8080/api/v1/irrigation/model-status
 ```
 
-La réponse expose la `version` du modèle (`olv3-1.0-seed42`), les hyperparamètres retenus, les
-bornes conformes (`qLowMm`, `qHighMm`, `qSafetyMm`) et les métriques enregistrées à
-l'entraînement. Un écart entre l'API et le notebook supérieur à `0.5 mm` de RMSE saisonnier
-signale une désynchronisation des artefacts.
+The response exposes the model `version` (`olv3-1.0-seed42`), the retained hyperparameters, the
+conformal bounds (`qLowMm`, `qHighMm`, `qSafetyMm`) and the metrics recorded at training time. A
+gap between the API and the notebook larger than `0.5 mm` of seasonal RMSE signals artefact
+desynchronisation.
 
 ---
 
-## Stack technique détaillée
+## Detailed tech stack
 
 #### Backend
-| Technologie | Usage |
+| Technology | Usage |
 |---|---|
-| Java 21 (Temurin) | Langage des quatre services et de la passerelle |
-| Spring Boot 3.3.5 | Conteneur applicatif, configuration, actuator |
-| Spring Cloud Gateway 2023.0 | Routage, validation JWT, propagation d'identité |
-| Spring Security + `@EnableMethodSecurity` | Autorisations par rôle et par méthode |
-| Spring Data JPA + Hibernate 6 | Persistance |
-| Flyway | Migrations versionnées (`db/migration/`) |
-| Maven 3.9 | Build multi-modules |
-| JJWT (RS256) | Signature et validation des jetons |
+| Java 21 (Temurin) | Language of the four services and the gateway |
+| Spring Boot 3.3.5 | Application container, configuration, actuator |
+| Spring Cloud Gateway 2023.0 | Routing, JWT validation, identity propagation |
+| Spring Security + `@EnableMethodSecurity` | Authorisation by role and by method |
+| Spring Data JPA + Hibernate 6 | Persistence |
+| Flyway | Versioned migrations (`db/migration/`) |
+| Maven 3.9 | Multi-module build |
+| JJWT (RS256) | Token signing and validation |
 
 #### Frontend
-| Technologie | Usage |
+| Technology | Usage |
 |---|---|
-| React 18 + TypeScript 5.5 | Interface |
-| Vite 5 | Serveur de développement et build |
-| TanStack Query | Cache et invalidation des appels API |
-| Tailwind CSS 3 | Styles |
-| `vite-plugin-pwa` | Manifest et service worker |
+| React 18 + TypeScript 5.5 | User interface |
+| Vite 5 | Development server and build |
+| TanStack Query | API call caching and invalidation |
+| Tailwind CSS 3 | Styling |
+| `vite-plugin-pwa` | Manifest and service worker |
 
-#### Données
-| Technologie | Usage |
+#### Data
+| Technology | Usage |
 |---|---|
-| PostgreSQL 16 | Trois bases logiques dans une instance unique |
-| RabbitMQ 3.13 | Bus d'événements d'audit (`olivesmart.events`) |
-| Docker Compose | Orchestration des neuf conteneurs |
+| PostgreSQL 16 | Three logical databases in a single instance |
+| RabbitMQ 3.13 | Audit event bus (`olivesmart.events`) |
+| Docker Compose | Orchestration of the nine containers |
 
-#### Machine Learning
-| Technologie | Usage |
+#### Machine learning
+| Technology | Usage |
 |---|---|
-| FastAPI + Uvicorn | Worker d'inférence (`services/ml-inference-service`) |
-| scikit-learn 1.10 | Modèle hybride OLV-3 (`bundle.pkl`) |
-| NumPy / pandas | Projection des 32 variables d'entrée |
+| FastAPI + Uvicorn | Inference worker (`services/ml-inference-service`) |
+| scikit-learn 1.10 | Hybrid OLV-3 model (`bundle.pkl`) |
+| NumPy / pandas | Projection of the 32 input features |
 
 ---
 
-## Structure du projet
+## Project structure
 
 ```
 OliveSmart/
-├── pom.xml                          # POM parent (Spring Boot 3.3.5, Java 21)
+├── pom.xml                          # Parent POM (Spring Boot 3.3.5, Java 21)
 ├── common/
-│   ├── common-domain/               # Science agronomique pure, sans Spring
-│   ├── common-web/                  # Erreurs RFC 7807, trace, sécurité
-│   └── common-messaging/            # Événements + topologie RabbitMQ
+│   ├── common-domain/               # Pure agronomic science, no Spring
+│   ├── common-web/                  # RFC 7807 errors, tracing, security
+│   └── common-messaging/            # Events + RabbitMQ topology
 ├── infrastructure/
 │   ├── api-gateway/                 # Spring Cloud Gateway
 │   └── docker/                      # docker-compose + Dockerfile + init SQL
 ├── services/
-│   ├── auth-service/                # comptes, rôles, JWKS
-│   ├── farm-service/                # exploitations, parcelles, mesures terrain
-│   ├── irrigation-service/          # ★ cœur scientifique + client ML
-│   └── ml-inference-service/        # worker FastAPI OLV-3
+│   ├── auth-service/                # accounts, roles, JWKS
+│   ├── farm-service/                # farms, parcels, field measurements
+│   ├── irrigation-service/          # ★ scientific core + ML client
+│   └── ml-inference-service/        # FastAPI OLV-3 worker
 ├── scripts/
-│   └── demo-seed.ps1                # jeu de démonstration complet
-├── web/                             # PWA React + Vite
-├── start.sh                         # build + démarrage + attente de santé
+│   └── demo-seed.ps1                # full demonstration dataset
+├── web/                             # React + Vite PWA
+├── start.sh                         # build + start + health wait
 └── docs/
-    ├── architecture-olivesmart.png  # diagramme d'architecture
-    ├── captures/                    # captures d'écran de la PWA
-    ├── PLAN.md                      # Plan de réalisation détaillé
-    └── ML_INFERENCE.md              # Contrat du worker Python
+    ├── architecture-olivesmart.png  # architecture diagram
+    ├── PLAN.md                      # Detailed implementation plan
+    └── ML_INFERENCE.md              # Python worker contract
 ```
 
-Chaque service suit la même organisation en couches :
+Every service follows the same layered organisation:
 
 ```
 ma.olivesmart.<service>/
-├── api/              # Contrôleurs REST + DTO
-├── application/      # Cas d'usage, orchestration
-├── domain/           # Entités, agrégats, règles métier
-├── infrastructure/   # Persistance, adaptateurs, messagerie
-└── config/           # Sécurité, propriétés, beans
+├── api/              # REST controllers + DTOs
+├── application/      # Use cases, orchestration
+├── domain/           # Entities, aggregates, business rules
+├── infrastructure/   # Persistence, adapters, messaging
+└── config/           # Security, properties, beans
 ```
 
-Le front `web/` suit lui aussi une découpe par responsabilité :
+The `web/` front end follows its own responsibility-based split:
 
 ```
 web/src/
-├── api/              # Client HTTP, types, endpoints
-├── auth/             # Session JWT, contexte React
-├── components/       # Coquille applicative, composants d'interface
-├── pages/            # Connexion, tableau de bord, compte
-└── spaces/           # Exploitant, Agronome, Planificateur, Admin, ML
+├── api/              # HTTP client, types, endpoints
+├── auth/             # JWT session, React context
+├── components/       # Application shell, UI components
+├── pages/            # Login, dashboard, account
+└── spaces/           # Operator, Agronomist, Planner, Admin, ML
 ```
 
 ---
 
-## Configuration Docker
+## Docker configuration
 
-Toute la plateforme — infrastructure, quatre applications Java, le worker ML et la PWA — se
-lance d'une seule commande. Les images sont construites sur place :
-`infrastructure/docker/Dockerfile` compile les modules Maven (multi-étapes JDK → JRE Alpine),
-`web/Dockerfile` produit le bundle Vite servi par nginx.
+The whole platform — infrastructure, four Java applications, the ML worker and the PWA — starts
+with a single command. Images are built locally: `infrastructure/docker/Dockerfile` compiles the
+Maven modules (multi-stage JDK → JRE Alpine), and `web/Dockerfile` produces the Vite bundle served
+by nginx.
 
 ### `infrastructure/docker/docker-compose.yml`
 
-Extrait des services applicatifs ; le fichier complet déclare aussi `postgres`, `farm-service`,
-`ml-inference-service`, `rabbitmq`, `redis`, le réseau `olivesmart` et les volumes `pg-data`,
-`rabbitmq-data` et `redis-data`.
+Excerpt of the application services; the full file also declares `postgres`, `farm-service`,
+`ml-inference-service`, `rabbitmq`, `redis`, the `olivesmart` network and the `pg-data`,
+`rabbitmq-data` and `redis-data` volumes.
 
 ```yaml
 name: olivesmart
@@ -483,7 +457,7 @@ services:
       POSTGRES_DB: postgres
     volumes:
       - pg-data:/var/lib/postgresql/data
-      - ./init/core:/docker-entrypoint-initdb.d:ro   # crée authdb, farmdb, irrigdb
+      - ./init/core:/docker-entrypoint-initdb.d:ro   # creates authdb, farmdb, irrigdb
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U olive -d postgres"]
 
@@ -534,7 +508,7 @@ services:
       RABBITMQ_DEFAULT_USER: olive
       RABBITMQ_DEFAULT_PASS: olive_dev_pwd
     ports:
-      - "15672:15672"          # console de gestion, 5672 reste interne
+      - "15672:15672"          # management console, 5672 stays internal
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
     healthcheck:
@@ -579,7 +553,7 @@ services:
 
 ### `infrastructure/docker/Dockerfile`
 
-Un seul Dockerfile paramétré par `MODULE` construit les quatre applications Java et la passerelle.
+A single Dockerfile parameterised by `MODULE` builds the four Java applications and the gateway.
 
 ```dockerfile
 FROM maven:3.9-eclipse-temurin-21 AS build
@@ -621,163 +595,163 @@ HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=6 \
 ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]
 ```
 
-### Ce qui est automatisé
+### What is automated
 
-- **Bases et rôles** — `infrastructure/docker/init/core/01-databases.sql` crée `authdb`, `farmdb`,
-  `irrigdb` et leurs rôles (`auth_svc`, `farm_svc`, `irrig_svc`) au premier démarrage du volume.
-- **Datasources** — injectées par service via `SPRING_DATASOURCE_URL` dans le compose.
-- **Schémas** — Flyway migre chaque base au démarrage du service.
-- **Santé** — healthchecks sur `postgres`, `rabbitmq` et sur chaque application ; la passerelle et
-  `irrigation-service` attendent que leurs dépendances soient saines.
-- **Ordre** — postgres + rabbitmq → services → passerelle → nginx.
+- **Databases and roles** — `infrastructure/docker/init/core/01-databases.sql` creates `authdb`,
+  `farmdb`, `irrigdb` and their roles (`auth_svc`, `farm_svc`, `irrig_svc`) on the first start of
+  the volume.
+- **Datasources** — injected per service through `SPRING_DATASOURCE_URL` in the compose file.
+- **Schemas** — Flyway migrates each database when the service starts.
+- **Health** — healthchecks on `postgres`, `rabbitmq` and every application; the gateway and
+  `irrigation-service` wait for their dependencies to be healthy.
+- **Order** — postgres + rabbitmq → services → gateway → nginx.
 
-### Exposition réseau
+### Network exposure
 
-| Adresse | Contenu |
+| Address | Content |
 |---|---|
-| <http://localhost:3000> | PWA OliveSmart (nginx, qui relaie `/api` vers la passerelle) |
-| <http://localhost:8080> | API Gateway (accès direct, utile pour `curl`) |
-| <http://localhost:8080/actuator/health> | Santé de la passerelle |
-| <http://localhost:15672> | Console RabbitMQ (`olive` / `olive_dev_pwd`) |
+| <http://localhost:3000> | OliveSmart PWA (nginx, forwarding `/api` to the gateway) |
+| <http://localhost:8080> | API Gateway (direct access, useful for `curl`) |
+| <http://localhost:8080/actuator/health> | Gateway health |
+| <http://localhost:15672> | RabbitMQ console (`olive` / `olive_dev_pwd`) |
 
-`ml-inference-service` (8097), `postgres` (5432) et le port AMQP de `rabbitmq` (5672) ne publient
-**aucun port** sur l'hôte : ils ne sont joignables que depuis le réseau Compose.
+`ml-inference-service` (8097), `postgres` (5432) and the AMQP port of `rabbitmq` (5672) publish
+**no port** on the host: they are reachable only from the Compose network.
 
 ---
 
-## Démarrage
+## Getting started
 
-### Prérequis
+### Prerequisites
 
-- **Docker** avec Compose v2, et ~4 Go de RAM libre
-- **Git** pour récupérer le code
-- Un navigateur
+- **Docker** with Compose v2, and ~4 GB of free RAM
+- **Git** to fetch the code
+- A browser
 
-JDK, Maven, Node.js et les bibliothèques Python sont installés **dans les images Docker** : rien
-d'autre n'est nécessaire pour lancer la plateforme.
+JDK, Maven, Node.js and the Python libraries are installed **inside the Docker images**: nothing
+else is required to run the platform.
 
 ### Installation
 
-1. **Cloner le dépôt**
+1. **Clone the repository**
 
    ```bash
    git clone https://github.com/aithalibi/OliveSmart.git
    cd OliveSmart
    ```
 
-2. **Construire et démarrer**
+2. **Build and start**
 
    ```bash
    sh start.sh
    ```
 
-Le script génère un `.env` avec des secrets aléatoires, régénère `models/bundle.pkl` s'il est
-absent, construit les images, attend la santé des neuf conteneurs, puis vérifie que la passerelle
-répond. Le premier lancement télécharge les dépendances Maven et peut prendre plusieurs minutes.
+The script generates a `.env` with random secrets, regenerates `models/bundle.pkl` if missing,
+builds the images, waits for the nine containers to be healthy, then checks that the gateway
+responds. The first run downloads the Maven dependencies and may take several minutes.
 
-> **Windows.** `start.sh` s'exécute sous Git Bash ou WSL. Sinon, utiliser la séquence Docker
-> manuelle ci-dessous.
+> **Windows.** `start.sh` runs under Git Bash or WSL. Otherwise, use the manual Docker sequence
+> below.
 
 ```bash
 cd OliveSmart/infrastructure/docker
 docker compose up -d --build
 ```
 
-Si le port 3000 est déjà pris : `PORT_APP=8090 sh start.sh`. Pour arrêter en conservant les
-données : `sh start.sh --down`.
+If port 3000 is already taken: `PORT_APP=8090 sh start.sh`. To stop while keeping the data:
+`sh start.sh --down`.
 
 ### Usage
 
-1. **Ouvrir l'application**
+1. **Open the application**
 
-   - PWA : <http://localhost:3000>
-   - API Gateway : <http://localhost:8080>
-   - Console RabbitMQ : <http://localhost:15672> (`olive` / `olive_dev_pwd`)
+   - PWA: <http://localhost:3000>
+   - API Gateway: <http://localhost:8080>
+   - RabbitMQ console: <http://localhost:15672> (`olive` / `olive_dev_pwd`)
 
-2. **État des conteneurs**
+2. **Container status**
 
    ```bash
    cd infrastructure/docker
    docker compose ps
    ```
 
-3. **Journaux d'un service**
+3. **Service logs**
 
    ```bash
    docker compose logs -f --tail 100 irrigation-service
    ```
 
-4. **Reconstruire un seul service après une modification**
+4. **Rebuild a single service after a change**
 
    ```bash
    docker compose up -d --build irrigation-service
    ```
 
-5. **Vérifier la chaîne de bout en bout**
+5. **Verify the end-to-end chain**
 
    ```bash
    powershell -ExecutionPolicy Bypass -File ./scripts/demo-seed.ps1
    ```
 
-6. **Arrêter**
+6. **Stop**
 
    ```bash
-   docker compose down            # les volumes sont conservés
-   docker compose down -v         # repartir de bases vides
+   docker compose down            # volumes are kept
+   docker compose down -v         # start again from empty databases
    ```
 
-### Comptes de démonstration
+### Demo accounts
 
-`scripts/demo-seed.ps1` crée un compte multi-rôles et un scénario complet. Les comptes suivants
-sont disponibles après exécution du script et/ou du bootstrap :
+`scripts/demo-seed.ps1` creates a multi-role account and a complete scenario. The following
+accounts are available after running the script and/or the bootstrap:
 
-| Rôle | Adresse e-mail | Mot de passe |
+| Role | E-mail address | Password |
 |---|---|---|
-| Administrateur (tous les espaces) | `admin@olivesmart.ma` | valeur générée dans `.env` |
-| Exploitant | `exploitant@olivesmart.ma` | `Exploitant2026!` |
-| Agronome | `agronome@olivesmart.ma` | `Agronome2026!` |
-| Démonstration (multi-rôles) | `demo.prof@olivesmart.ma` | `DemoOLIVE2026!` |
+| Administrator (all spaces) | `admin@olivesmart.ma` | value generated in `.env` |
+| Operator | `exploitant@olivesmart.ma` | `Exploitant2026!` |
+| Agronomist | `agronome@olivesmart.ma` | `Agronome2026!` |
+| Demonstration (multi-role) | `demo.prof@olivesmart.ma` | `DemoOLIVE2026!` |
 
-Les rôles `PLANIFICATEUR` et `ML_ENGINEER` s'obtiennent en attribuant le rôle depuis l'espace
-Administration, ou directement avec `POST /api/v1/auth/users/{id}/roles`.
+The `PLANIFICATEUR` and `ML_ENGINEER` roles are obtained by assigning the role from the
+Administration space, or directly with `POST /api/v1/auth/users/{id}/roles`.
 
-> **Attention** — l'écran « Rôles du compte » de l'espace Administration modifie le compte
-> **connecté**. Retirer `ADMIN` à ce compte vous ferme l'accès à l'administration.
+> **Warning** — the "Account roles" screen in the Administration space modifies the **currently
+> signed-in** account. Removing `ADMIN` from that account closes your access to the administration.
 
-> **Pourquoi l'administrateur porte aussi `EXPLOITANT` ?** `BootstrapAdmin` attribue le couple
-> `{ADMIN, EXPLOITANT}` : l'administration est ainsi utilisable dès le premier démarrage, même sur
-> une base vide, sans devoir s'auto-inscrire d'abord. `ADMIN` figure déjà dans les rôles autorisés
-> de chacun des cinq espaces, donc ce second rôle n'ajoute aucun droit : il sert uniquement de
-> repli. L'interface affiche pour cette raison « Administrateur (tous les espaces) » au lieu de la
-> liste brute des rôles.
+> **Why does the administrator also carry `EXPLOITANT`?** `BootstrapAdmin` assigns the pair
+> `{ADMIN, EXPLOITANT}`: administration is therefore usable from the very first start, even on an
+> empty database, without having to self-register first. `ADMIN` is already part of the authorised
+> roles of all five spaces, so this second role adds no rights: it only acts as a fallback. For
+> this reason the interface displays "Administrator (all spaces)" instead of the raw role list.
 
-> **Le `.env` est à la racine du dépôt, pas dans `infrastructure/docker`.** Compose ne lit par
-> défaut que le `.env` placé à côté du fichier compose : en lançant `docker compose` à la main
-> depuis `infrastructure/docker`, il faut ajouter `--env-file ../../.env`, sinon
-> `BOOTSTRAP_ADMIN_PASSWORD` arrive vide et aucun administrateur n'est créé. `start.sh` s'en
-> charge déjà.
+> **The `.env` lives at the repository root, not in `infrastructure/docker`.** Compose only reads,
+> by default, the `.env` placed next to the compose file: when running `docker compose` manually
+> from `infrastructure/docker`, you must add `--env-file ../../.env`, otherwise
+> `BOOTSTRAP_ADMIN_PASSWORD` arrives empty and no administrator is created. `start.sh` already
+> handles this.
 
-> **Un administrateur existant n'est jamais remplacé.** Si un `ADMIN` est déjà en base avec un
-> autre mot de passe, `BootstrapAdmin` ne fait rien et `start.sh` affiche « mot de passe :
-> inconnu ». Pour repartir d'un compte neuf : `sh start.sh --down`, puis
-> `docker compose --env-file .env -f infrastructure/docker/docker-compose.yml down -v`, puis
+> **An existing administrator is never replaced.** If an `ADMIN` already exists in the database
+> with a different password, `BootstrapAdmin` does nothing and `start.sh` prints "password:
+> unknown". To start from a fresh account: `sh start.sh --down`, then
+> `docker compose --env-file .env -f infrastructure/docker/docker-compose.yml down -v`, then
 > `sh start.sh`.
 
-### Construction Java seule
+### Java-only build
 
-Pour compiler et tester hors Docker :
+To compile and test outside Docker:
 
 ```bash
 mvn clean install -DskipTests
 ```
 
-Produit six modules : `common-domain`, `common-web`, `common-messaging`, `api-gateway`,
+Produces six modules: `common-domain`, `common-web`, `common-messaging`, `api-gateway`,
 `auth-service`, `farm-service`, `irrigation-service`.
 
-### Lancement local (hors conteneurs)
+### Local run (outside containers)
 
-Il n'y a ni Eureka ni bus obligatoire : l'ordre de démarrage n'importe pas. Démarrer PostgreSQL
-(`docker compose up -d postgres`), puis dans quatre terminaux :
+There is neither Eureka nor a mandatory bus: the startup order does not matter. Start PostgreSQL
+(`docker compose up -d postgres`), then in four terminals:
 
 ```bash
 java -jar infrastructure/api-gateway/target/api-gateway-1.0.0.jar          # 8080
@@ -786,80 +760,78 @@ java -jar services/farm-service/target/farm-service-1.0.0.jar              # 808
 java -jar services/irrigation-service/target/irrigation-service-1.0.0.jar  # 8089
 ```
 
-> **Port PostgreSQL.** Le service `postgres` du Compose ne publie aucun port sur l'hôte : ses
-> valeurs par défaut (`localhost:5432`) ne sont donc joignables qu'après avoir exposé le port
-> vous-même, par exemple en ajoutant `ports: ["5432:5432"]` au service `postgres` (ou un fichier
-> d'override local). Sur un poste où PostgreSQL tourne déjà, surchargez plutôt chaque datasource —
-> `AUTH_DB_URL`, `FARM_DB_URL`, `IRRIG_DB_URL` — vers l'hôte et le port réels.
+> **PostgreSQL port.** The `postgres` service in the Compose file publishes no port on the host: its
+> default values (`localhost:5432`) are therefore only reachable once you expose the port yourself,
+> for example by adding `ports: ["5432:5432"]` to the `postgres` service (or a local override file).
+> On a machine where PostgreSQL is already running, override each datasource instead —
+> `AUTH_DB_URL`, `FARM_DB_URL`, `IRRIG_DB_URL` — with the real host and port.
 
-Puis le front :
+Then the front end:
 
 ```bash
 cd web && npm install && npm run dev    # http://localhost:5173
 ```
 
-Le worker ML se lance séparément (voir [docs/ML_INFERENCE.md](docs/ML_INFERENCE.md)) ; sans lui,
-`irrigation-service` fonctionne en repli FAO-56.
+The ML worker is started separately (see [docs/ML_INFERENCE.md](docs/ML_INFERENCE.md)); without it,
+`irrigation-service` runs on the FAO-56 fallback.
 
-### Compte administrateur initial
+### Initial administrator account
 
-`BootstrapAdmin` crée un compte `ADMIN` au démarrage de `auth-service`, **uniquement** si aucun
-administrateur n'existe encore et si un mot de passe a été fourni. Aucune valeur par défaut n'est
-livrée avec le code :
+`BootstrapAdmin` creates an `ADMIN` account when `auth-service` starts, **only** if no administrator
+exists yet and if a password has been provided. No default value ships with the code:
 
 ```bash
 export BOOTSTRAP_ADMIN_EMAIL=admin@olivesmart.ma
-export BOOTSTRAP_ADMIN_PASSWORD='<mot de passe de 10 caracteres minimum>'
+export BOOTSTRAP_ADMIN_PASSWORD='<password of at least 10 characters>'
 ```
 
-Sans ces variables, le service démarre normalement mais ne crée aucun compte. `start.sh` les
-renseigne automatiquement à partir du `.env` qu'il génère, puis vérifie la connexion et recrée
-`auth-service` au besoin. Les inscriptions libres (`POST /api/v1/auth/register`) ne peuvent
-porter que le rôle `EXPLOITANT` ; les autres rôles s'attribuent ensuite par un administrateur via
-`POST /api/v1/auth/users/{id}/roles`.
+Without these variables, the service starts normally but creates no account. `start.sh` fills them
+in automatically from the `.env` it generates, then checks the login and recreates `auth-service` if
+needed. Open sign-ups (`POST /api/v1/auth/register`) can only carry the `EXPLOITANT` role; the other
+roles are assigned afterwards by an administrator through `POST /api/v1/auth/users/{id}/roles`.
 
-> **Jetons après redémarrage.** Faute de `olivesmart.auth.private-key-path`, `auth-service`
-> génère une paire RSA éphémère à chaque démarrage : les jetons déjà émis deviennent invalides et
-> `api-gateway` doit être redémarré aussi pour recharger le JWKS.
+> **Tokens after a restart.** Without `olivesmart.auth.private-key-path`, `auth-service` generates
+> an ephemeral RSA key pair on every start: already-issued tokens become invalid and `api-gateway`
+> must be restarted too so it reloads the JWKS.
 
-### Modèle ML
+### ML model
 
-`services/ml-inference-service/models/bundle.pkl` (36 Mo) est **exclu de git** par `.gitignore`.
-Sur un clone neuf, le régénérer avant le premier `docker compose up --build` :
+`services/ml-inference-service/models/bundle.pkl` (36 MB) is **excluded from git** by `.gitignore`.
+On a fresh clone, regenerate it before the first `docker compose up --build`:
 
 ```bash
 cd services/ml-inference-service
 python build_models.py
 ```
 
-### Arrêt
+### Shutdown
 
 ```bash
-docker compose down            # les volumes sont conservés
-docker compose down -v         # repartir de bases vides
+docker compose down            # volumes are kept
+docker compose down -v         # start again from empty databases
 ```
 
 ---
 
 ## API
 
-Toutes les requêtes passent par la passerelle sur **`http://localhost:8080`**.
+All requests go through the gateway on **`http://localhost:8080`**.
 
-### Authentification
+### Authentication
 
 ```bash
-# Inscription : le rôle est toujours EXPLOITANT, toute valeur envoyée est ignorée
+# Sign-up: the role is always EXPLOITANT, any value sent is ignored
 curl -X POST http://localhost:8080/api/v1/auth/register \
   -H "Content-Type: application/json" \
   -d '{"email":"exploitant@olivesmart.ma","password":"Secret123!","fullName":"Yassine B."}'
 
-# Connexion → { "accessToken": "...", "refreshToken": "..." }
+# Login → { "accessToken": "...", "refreshToken": "..." }
 curl -X POST http://localhost:8080/api/v1/auth/login \
   -H "Content-Type: application/json" \
   -d '{"email":"exploitant@olivesmart.ma","password":"Secret123!"}'
 ```
 
-### Recommandation
+### Recommendation
 
 ```bash
 curl -X POST http://localhost:8080/api/v1/irrigation/recommendations \
@@ -868,7 +840,7 @@ curl -X POST http://localhost:8080/api/v1/irrigation/recommendations \
   -d '{"parcelId":"<uuid>","horizonDays":7}'
 ```
 
-Réponse :
+Response:
 
 ```json
 {
@@ -889,10 +861,13 @@ Réponse :
 }
 ```
 
-`predictionSource` vaut `ML` quand le worker a répondu, `FAO_FALLBACK` sinon — `fallbackReason`
-précise alors la cause (worker injoignable, timeout, feature manquante…).
+`predictionSource` is `ML` when the worker responded, `FAO_FALLBACK` otherwise — `fallbackReason`
+then states the cause (worker unreachable, timeout, missing feature…).
 
-### Déclaration d'irrigation
+> The `status` values are business enumerations stored in the database and exposed as-is by the
+> API (`EN_ATTENTE_VALIDATION`, `VALIDEE`, `REJETEE`). They are not translated.
+
+### Irrigation declaration
 
 ```bash
 curl -X POST http://localhost:8080/api/v1/irrigation/applications \
@@ -903,10 +878,10 @@ curl -X POST http://localhost:8080/api/v1/irrigation/applications \
        "appliedAt":"2026-07-16T05:00:00Z","note":""}'
 ```
 
-Le service calcule `volumeM3` et `mmEquivalent`. La recommandation référencée doit être au statut
-`VALIDEE`, sinon l'API renvoie `422 RECOMMANDATION_STATUT_INVALIDE`.
+The service computes `volumeM3` and `mmEquivalent`. The referenced recommendation must be in the
+`VALIDEE` status, otherwise the API returns `422 RECOMMANDATION_STATUT_INVALIDE`.
 
-### Provenance et santé du modèle
+### Provenance and model health
 
 ```bash
 curl http://localhost:8080/api/v1/irrigation/model-status -H "Authorization: Bearer $TOKEN"
@@ -914,9 +889,9 @@ curl http://localhost:8080/api/v1/irrigation/model-status -H "Authorization: Bea
 #   "featureCount": 32, "activeSource": "ML", "detail": "…" }
 ```
 
-### Autres points d'entrée
+### Other endpoints
 
-| Méthode | Chemin | Service |
+| Method | Path | Service |
 |---|---|---|
 | `GET` / `POST` | `/api/v1/auth/register`, `/api/v1/auth/login` | auth |
 | `GET` | `/api/v1/auth/users/{id}` | auth |
@@ -936,40 +911,40 @@ curl http://localhost:8080/api/v1/irrigation/model-status -H "Authorization: Bea
 | `GET` | `/api/v1/irrigation/water-balance/**` | irrigation |
 | `GET` | `/api/v1/irrigation/model-status` | irrigation |
 
-Les erreurs suivent **RFC 7807** (`application/problem+json`) avec un `code` métier stable.
+Errors follow **RFC 7807** (`application/problem+json`) with a stable business `code`.
 
 ---
 
-## Parcours de démonstration
+## Demo walkthrough
 
-Pour recréer des comptes dotés de tous les rôles ainsi qu'un scénario complet (exploitation,
-parcelle, sonde, mesures, recommandation) :
+To recreate accounts holding every role plus a complete scenario (farm, parcel, probe,
+measurements, recommendation):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\demo-seed.ps1
 ```
 
-Identifiants produits : `demo.prof@olivesmart.ma` / `DemoOLIVE2026!`.
+Produced credentials: `demo.prof@olivesmart.ma` / `DemoOLIVE2026!`.
 
-Boucle complète, vérifiée de bout en bout :
+Complete loop, verified end to end:
 
-| Étape | Acteur | Appel |
+| Step | Actor | Call |
 |---|---|---|
-| 1 | Exploitant | `POST /api/v1/farms` puis `POST /api/v1/parcels` |
-| 2 | Exploitant | `PUT /api/v1/weather/parcels/{id}/observations` — relevé météo du jour |
-| 3 | Exploitant | `POST /api/v1/sensors` puis `POST /api/v1/sensors/{sensorId}/readings` |
-| 4 | Exploitant | `POST /api/v1/irrigation/recommendations` → statut `EN_ATTENTE_VALIDATION` |
-| 5 | Agronome | `POST /api/v1/irrigation/recommendations/{id}/decision` → `VALIDEE` |
-| 6 | Exploitant | `POST /api/v1/irrigation/applications` → volume et lame d'eau calculés |
-| 7 | Tous | `GET /api/v1/irrigation/recommendations/parcels/{id}` — historique et provenance |
+| 1 | Operator | `POST /api/v1/farms` then `POST /api/v1/parcels` |
+| 2 | Operator | `PUT /api/v1/weather/parcels/{id}/observations` — daily weather observation |
+| 3 | Operator | `POST /api/v1/sensors` then `POST /api/v1/sensors/{sensorId}/readings` |
+| 4 | Operator | `POST /api/v1/irrigation/recommendations` → status `EN_ATTENTE_VALIDATION` |
+| 5 | Agronomist | `POST /api/v1/irrigation/recommendations/{id}/decision` → `VALIDEE` |
+| 6 | Operator | `POST /api/v1/irrigation/applications` → volume and water depth computed |
+| 7 | Everyone | `GET /api/v1/irrigation/recommendations/parcels/{id}` — history and provenance |
 
 ---
 
-## Front PWA
+## PWA front end
 
-Application React 18 + TypeScript + Vite + TanStack Query + Tailwind, installable (manifest et
-service worker générés par `vite-plugin-pwa`). Elle parle à l'API exclusivement via `/api`, donc
-la même image fonctionne derrière nginx ou en développement.
+React 18 + TypeScript + Vite + TanStack Query + Tailwind application, installable (manifest and
+service worker generated by `vite-plugin-pwa`). It talks to the API exclusively through `/api`, so
+the same image works behind nginx or in development.
 
 ```bash
 cd web
@@ -978,30 +953,30 @@ npm run dev      # http://localhost:5173, proxy /api -> http://localhost:8080
 npm run build    # tsc -b + vite build -> web/dist
 ```
 
-> Le proxy de développement est implémenté dans `web/vite-api-proxy.ts` (plugin `node:http` sur
-> mesure) plutôt que par `server.proxy` : il neutralise les en-têtes `host`, `connection` et
-> `expect`, qui désynchronisent le flux côté Spring Cloud Gateway.
+> The development proxy is implemented in `web/vite-api-proxy.ts` (a custom `node:http` plugin)
+> rather than through `server.proxy`: it neutralises the `host`, `connection` and `expect` headers,
+> which desynchronise the stream on the Spring Cloud Gateway side.
 
-Espaces disponibles, filtrés selon le rôle porté par le jeton :
+Available spaces, filtered according to the role carried by the token:
 
-| Espace | Rôle | Fonctions |
+| Space | Role | Features |
 |---|---|---|
-| Exploitant | `EXPLOITANT` | Créer son exploitation et ses parcelles, saisir les mesures, demander une recommandation, déclarer l'irrigation |
-| Agronome | `AGRONOME` | File de validation, décision `VALIDEE` / `REJETEE`, traçabilité |
-| Planificateur | `PLANIFICATEUR` | Bilan hydrique par parcelle, volumes de campagne |
-| Moteur ML | `ML_ENGINEER` | État du worker, version du modèle, variables utilisées, source active |
-| Administration | `ADMIN` | Exploitations de la plateforme, attribution des rôles |
+| Operator | `EXPLOITANT` | Create their farm and parcels, enter measurements, request a recommendation, declare the irrigation |
+| Agronomist | `AGRONOME` | Validation queue, `VALIDEE` / `REJETEE` decision, traceability |
+| Planner | `PLANIFICATEUR` | Water balance per parcel, campaign volumes |
+| ML Engine | `ML_ENGINEER` | Worker status, model version, used features, active source |
+| Administration | `ADMIN` | Platform farms, role assignment |
 
 ---
 
 ## Tests
 
 ```bash
-mvn test                                        # tout
-mvn -pl services/irrigation-service test        # un module
+mvn test                                        # everything
+mvn -pl services/irrigation-service test        # a single module
 ```
 
-Couverture actuelle des tests unitaires (**82 tests**, tous verts) :
+Current unit test coverage (**82 tests**, all green):
 
 | Module | Tests |
 |---|---|
@@ -1012,54 +987,53 @@ Couverture actuelle des tests unitaires (**82 tests**, tous verts) :
 | `farm-service` | 10 |
 | `irrigation-service` | 28 |
 
-Le front se vérifie avec `cd web; npm run build` (`tsc -b` sous `noUnusedLocals` + `vite build`).
+The front end is checked with `cd web; npm run build` (`tsc -b` under `noUnusedLocals` + `vite build`).
 
 ---
 
 ## Documents
 
-| Document | Contenu | Emplacement |
+| Document | Content | Location |
 |---|---|---|
-| Rapport de recherche | *Water-Balance, Machine-Learning and Hybrid Models for Short-Term Olive Irrigation Dose Recommendation: A Simulator-Based Comparison* | à déposer dans `docs/rapport/` |
-| Notebook d'entraînement | Features, réglage des hyperparamètres, métriques par horizon, quantiles conformes | `services/ml-inference-service/` |
-| Contrat du worker ML | Entrées, sorties, règles métier, procédure de réentraînement | [docs/ML_INFERENCE.md](docs/ML_INFERENCE.md) |
-| Plan de réalisation | Découpage en phases, critères d'acceptation, tests de non-régression | [docs/PLAN.md](docs/PLAN.md) |
-| Diagramme d'architecture | Applications clientes, API Gateway, cinq services métier, Event Bus, bases PostgreSQL | [docs/architecture-olivesmart.png](docs/architecture-olivesmart.png) |
-| Captures d'écran | Les cinq espaces de la PWA | [docs/captures/](docs/captures/) |
+| Research report | *Water-Balance, Machine-Learning and Hybrid Models for Short-Term Olive Irrigation Dose Recommendation: A Simulator-Based Comparison* | to be placed in `docs/rapport/` |
+| Training notebook | Features, hyperparameter tuning, per-horizon metrics, conformal quantiles | `services/ml-inference-service/` |
+| ML worker contract | Inputs, outputs, business rules, retraining procedure | [docs/ML_INFERENCE.md](docs/ML_INFERENCE.md) |
+| Implementation plan | Phase breakdown, acceptance criteria, non-regression tests | [docs/PLAN.md](docs/PLAN.md) |
+| Architecture diagram | Client applications, API Gateway, five business services, Event Bus, PostgreSQL databases | [docs/architecture-olivesmart.png](docs/architecture-olivesmart.png) |
+| Conception report | Full design document (French) | [docs/OliveSmart_Rapport_Conception.pdf](docs/OliveSmart_Rapport_Conception.pdf) |
+| Application summary | Short functional summary (Darija) | [docs/OliveSmart_Resume_Application.pdf](docs/OliveSmart_Resume_Application.pdf) |
 
 ---
 
-## Contribution
+## Contributing
 
-1. Créer une branche depuis `main` : `git checkout -b feat/ma-fonctionnalite`.
-2. Respecter la découpe en couches de chaque service et la sémantique des rôles.
-3. Ajouter un test qui échoue sans le changement, puis le faire passer.
-4. Vérifier `mvn test` (ou le module touché) et `cd web; npm run build`.
-5. Ouvrir une pull request en décrivant le comportement attendu.
+1. Create a branch from `main`: `git checkout -b feat/my-feature`.
+2. Respect the layered split of each service and the semantics of the roles.
+3. Add a test that fails without the change, then make it pass.
+4. Verify `mvn test` (or the affected module) and `cd web; npm run build`.
+5. Open a pull request describing the expected behaviour.
 
 ---
 
 ## Contact
 
-**Dépôt** — <https://github.com/aithalibi/OliveSmart>
-**Suivi** — ouvrir une *issue* sur le dépôt pour tout bug ou demande.
+**Repository** — <https://github.com/aithalibi/OliveSmart>
+**Tracking** — open an *issue* on the repository for any bug or request.
 
-**Équipe**
+**Team**
 
 - Yasmine Ait Halibi ([@aithalibi](https://github.com/aithalibi))
 - Chaima Qchiine
 - Zakaria Ait Elhaj
 
-**Encadrement :** EMSI Marrakech — filière SAI-7.
+**Supervision:** EMSI Marrakech — SAI-7 track.
 
 ---
 
 ## Licence
 
-Projet académique — usage de recherche.
+Academic project — research use.
 
 ---
 
-**OliveSmart** — Transformer des signaux de terrain incomplets en une dose d'irrigation journalière
-explicable
-
+**OliveSmart** — Turning incomplete field signals into an explainable daily irrigation dose
