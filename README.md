@@ -1,25 +1,27 @@
-# OliveSmart Maroc 🫒
+# OliveSmart Maroc
 
 **Turning incomplete field signals into an explainable daily irrigation dose**
 
-*EMSI Marrakech · SAI-7 · Topic 2.8*
+*EMSI Marrakech - SAI-7 - Topic 2.8*
 
-OliveSmart is a microservices platform that recommends a daily irrigation dose for olive groves. It fuses soil-probe readings, weather observations and forecasts — even when those signals are sparse or missing — into a single actionable dose, accompanied by a confidence interval and a complete audit trail of the decision. The scientific engine implements FAO-56 Penman-Monteith water balance combined with a hybrid machine-learning model, and degrades gracefully to a deterministic fallback whenever inference is unavailable.
+OliveSmart is a microservices platform that recommends a daily irrigation dose for olive groves. It fuses soil-probe readings, weather observations and forecasts - even when those signals are sparse or missing - into a single actionable dose, accompanied by a confidence interval and a complete audit trail of the decision. The scientific engine implements FAO-56 Penman-Monteith water balance combined with a hybrid machine-learning model, and degrades gracefully to a deterministic fallback whenever inference is unavailable.
 
 ## Table of Contents
 
-- [Software Architecture](#software-architecture-️)
-- [Docker Configuration](#docker-configuration-)
-- [Features](#features-)
-- [Technical Stack](#technical-stack-)
-- [Backend Project Structure](#backend-project-structure-)
-- [Getting Started](#getting-started-)
-- [Video Demonstration](#video-demonstration-)
-- [Contributors](#contributors-)
-- [Contact](#contact-)
-- [Contributing](#contributing-)
+- [Software Architecture](#software-architecture)
+- [Docker Configuration](#docker-configuration)
+- [Features](#features)
+- [Technical Stack](#technical-stack)
+- [Backend Project Structure](#backend-project-structure)
+- [Getting Started](#getting-started)
+- [Video Demonstration](#video-demonstration)
+- [Contributors](#contributors)
+- [Contact](#contact)
+- [Contributing](#contributing)
+- [Acknowledgments](#acknowledgments)
 
-## Software Architecture 🏗️
+## Software Architecture
+
 ![OliveSmart Docker architecture: client applications, API Gateway, five business services, Event Bus and PostgreSQL databases](./docs/architecture-olivesmart.png)
 
 The application uses a React PWA for the client interface, Spring Boot for the four Java microservices and the API gateway, and FastAPI for the machine-learning inference worker, with communication over RESTful APIs and JWT RS256 tokens validated once at the gateway. RabbitMQ carries exactly two audit events, off the critical path.
@@ -28,21 +30,21 @@ A single entry point, five business services, and three infrastructure bricks:
 
 | Module | Port | Role | Database |
 |---|---|---|---|
-| `web` | 3000 | React PWA (Operator / Agronomist / Planner / Admin / ML) | — |
-| `api-gateway` | 8080 | Entry point, routing, JWT validation | — |
+| `web` | 3000 | React PWA (Operator / Agronomist / Planner / Admin / ML) | - |
+| `api-gateway` | 8080 | Entry point, routing, JWT validation | - |
 | `auth-service` | 8082 | Accounts, roles, RS256 JWT issuance, JWKS | `authdb` |
 | `farm-service` | 8083 | Farms, parcels, agronomic profile, assignments, field measurements | `farmdb` |
 | `irrigation-service` | 8089 | Scientific core: recommendation, decision, water balance, guard rails | `irrigdb` |
-| `ml-inference-service` | 8097 | FastAPI worker serving the OLV-3 artefacts | — (`bundle.pkl`) |
-| `rabbitmq` | 5672 / 15672 | Event bus: publication and audit of irrigation decisions | — |
-| `redis` | 6379 (internal) | Reserved (shared cache), not wired by the current code | — |
-| `postgres` | 5432 (internal) | Single instance hosting `authdb`, `farmdb`, `irrigdb` | — |
+| `ml-inference-service` | 8097 | FastAPI worker serving the OLV-3 artefacts | - (`bundle.pkl`) |
+| `rabbitmq` | 5672 / 15672 | Event bus: publication and audit of irrigation decisions | - |
+| `redis` | 6379 (internal) | Reserved (shared cache), not wired by the current code | - |
+| `postgres` | 5432 (internal) | Single instance hosting `authdb`, `farmdb`, `irrigdb` | - |
 
 Field measurements (weather observations, humidity probes, forecasts) were absorbed into `farm-service`: they are the closest relative of the parcel and avoid two network hops on the critical path.
 
-**Application roles** — `EXPLOITANT`, `AGRONOME`, `PLANIFICATEUR`, `ML_ENGINEER`, `ADMIN`, plus the technical `SERVICE` role reserved for inter-service calls. The five spaces are role-filtered views of a single PWA: there is no one front end per role, and no one microservice per role.
+**Application roles** - `EXPLOITANT`, `AGRONOME`, `PLANIFICATEUR`, `ML_ENGINEER`, `ADMIN`, plus the technical `SERVICE` role reserved for inter-service calls. The five spaces are role-filtered views of a single PWA: there is no one front end per role, and no one microservice per role.
 
-## Docker Configuration 🐳
+## Docker Configuration
 
 The project uses Docker to containerize the infrastructure, the four Java services, the ML worker and the PWA. Below are the detailed configurations for each part.
 
@@ -351,11 +353,11 @@ Remember to set up your environment variables properly, especially for sensitive
 
 Note: The actual values shown in the compose files should be replaced with environment variables in a production setting.
 
-## Features 🌟
+## Features
 
 ### Irrigation
-- **Dose Recommendation**: Per-parcel dose over a horizon of 1–14 days, with a confidence interval
-- **FAO-56 Water Balance**: ET₀ computed with Penman-Monteith, then converted into a net deficit
+- **Dose Recommendation**: Per-parcel dose over a horizon of 1-14 days, with a confidence interval
+- **FAO-56 Water Balance**: ET0 computed with Penman-Monteith, then converted into a net deficit
 - **Systematic Provenance**: Every dose records `predictionSource` (`ML` or `FAO_FALLBACK`) with the fallback cause
 - **Agronomist Validation**: Mandatory `VALIDEE` / `REJETEE` decision before any irrigation declaration
 - **Irrigation Declaration**: Actual duration and flow rate converted into volume and water depth
@@ -366,9 +368,9 @@ Note: The actual values shown in the compose files should be replaced with envir
 - **Weather**: Daily observations and deterministic climatological forecasts for the Haouz
 
 ### Scientific Engine
-- **Explainable Chain**: `SignalCollector → Predictor → DoseGuardRails → Recommendation`, never a black box
-- **Four Guard Rails**: Daily cap ≤ 9 mm/day, rainfall ≥ 15 mm → dose halved, parcel quota, dose < 2 mm → 0
-- **Confidence Interval**: ±25 % by default, doubled when the signals are degraded
+- **Explainable Chain**: `SignalCollector -> Predictor -> DoseGuardRails -> Recommendation`, never a black box
+- **Four Guard Rails**: Daily cap of 9 mm/day, rainfall of 15 mm or more halves the dose, parcel quota, dose under 2 mm falls to 0
+- **Confidence Interval**: +/- 25 % by default, doubled when the signals are degraded
 - **Graceful Degradation**: A worker outage degrades provenance to `FAO_FALLBACK` without interrupting the service
 
 ### Platform
@@ -378,14 +380,14 @@ Note: The actual values shown in the compose files should be replaced with envir
 - **Installable PWA**: Offline-capable application shell
 - **Health Monitoring**: `/actuator/health` per service, `/api/v1/irrigation/model-status` for the model
 
-## Technical Stack 🛠
+## Technical Stack
 
 ### Backend
 - Java 21 (Temurin)
 - Spring Boot 3.3.5
 - Spring Cloud Gateway 2023.0
-- Spring Security + `@EnableMethodSecurity`
-- Spring Data JPA + Hibernate 6
+- Spring Security with `@EnableMethodSecurity`
+- Spring Data JPA and Hibernate 6
 - Flyway
 - Maven 3.9+
 - JJWT (RS256)
@@ -406,18 +408,18 @@ Note: The actual values shown in the compose files should be replaced with envir
 
 ### Machine Learning
 - Python 3.11
-- FastAPI + Uvicorn
+- FastAPI and Uvicorn
 - scikit-learn 1.10
-- NumPy / pandas
+- NumPy and pandas
 
-## Backend Project Structure 📂
+## Backend Project Structure
 
 The backend code follows a modular and organised structure, leveraging Maven multi-module builds to share domain logic between services.
 
 ### 1. `common/common-domain`
 - *Pure Agronomic Science:* FAO-56 Penman-Monteith implementation, `DoseGuardRails`, agronomic constants and soil textures
 - Contains no Spring dependency, so it can be unit-tested in isolation
-- Holds the 34 domain tests that pin the verified ET₀ fixtures
+- Holds the 34 domain tests that pin the verified ET0 fixtures
 
 ### 2. `common/common-web`
 - *Cross-cutting Web Concerns:* RFC 7807 error handling and `TraceIdFilter`
@@ -482,9 +484,9 @@ The backend code follows a modular and organised structure, leveraging Maven mul
   - Split into `api/`, `auth/`, `components/`, `pages/` and `spaces/`
 
 - **`docs/`**:
-  - `architecture-olivesmart.png` — architecture diagram
-  - `PLAN.md` — detailed implementation plan
-  - `ML_INFERENCE.md` — Python worker contract
+  - `architecture-olivesmart.png` - architecture diagram
+  - `PLAN.md` - detailed implementation plan
+  - `ML_INFERENCE.md` - Python worker contract
 
 #### Configuration Files:
 - **`pom.xml`**:
@@ -502,7 +504,7 @@ The backend code follows a modular and organised structure, leveraging Maven mul
   - Configures service dependencies, networking and volumes
 
 - **`.gitignore`**:
-  - Excludes build outputs, local configuration and `models/bundle.pkl` (36 MB)
+  - Excludes build outputs and local configuration
   - Prevents sensitive information from being committed
 
 This structured organisation ensures:
@@ -516,7 +518,7 @@ This structured organisation ensures:
 
 The modular approach allows for easy expansion and modification of features while maintaining code quality and system integrity.
 
-### Dependencies 📦
+### Dependencies
 
 ```xml
 <dependency>
@@ -549,7 +551,8 @@ The modular approach allows for easy expansion and modification of features whil
 <!-- Other dependencies are in the root pom.xml -->
 ```
 
-## Getting Started 🚀
+## Getting Started
+
 Here are step-by-step instructions to set up and run OliveSmart locally.
 
 ### Prerequisites:
@@ -559,7 +562,7 @@ Here are step-by-step instructions to set up and run OliveSmart locally.
 
 2. **Docker:**
    - Install Docker with Compose v2.
-   - Provide ~4 GB of free RAM.
+   - Provide 4 GB or more of free RAM.
 
 3. **JDK 21** *(only for the Java-only build)*:
    - Install Java Development Kit 21.
@@ -646,7 +649,7 @@ JDK, Maven, Node.js and the Python libraries are installed **inside the Docker i
    - API Gateway: [http://localhost:8080](http://localhost:8080)
    - RabbitMQ console: [http://localhost:15672](http://localhost:15672)
 
-### Demo Accounts 👤
+### Demo Accounts
 
 `scripts/demo-seed.ps1` creates a multi-role account and a complete scenario (farm, parcel, probe, measurements, recommendation).
 
@@ -662,7 +665,7 @@ Run the seed script with:
 powershell -ExecutionPolicy Bypass -File .\scripts\demo-seed.ps1
 ```
 
-## Video Demonstration 🎥
+## Video Demonstration
 
 
 > *[ insert the link to the demonstration video here ]*
@@ -670,25 +673,24 @@ powershell -ExecutionPolicy Bypass -File .\scripts\demo-seed.ps1
 
 A full walkthrough of the platform: signing in, creating a farm and a parcel, entering field measurements, requesting a recommendation, validating it as an agronomist, declaring the actual irrigation, and reading the traceability of the decision.
 
-## Contributors 👥
+## Contributors
 - Yasmine Ait Halibi ([@aithalibi](https://github.com/aithalibi))
 - Chaima Qchiine
 - Zakaria Ait Elhaj
 
-**Supervision:** EMSI Marrakech — SAI-7 track.
+**Supervision:** EMSI Marrakech - SAI-7 track.
 
-## Contact 📧
+## Contact
 For any questions, feedback, or support, feel free to reach out:
 
 - **Repository**: [github.com/aithalibi/OliveSmart](https://github.com/aithalibi/OliveSmart)
 - **Issues**: open an issue on the repository for any bug or request
 - **Team**:
-  - Yasmine Ait Halibi — [@aithalibi](https://github.com/aithalibi)
+  - Yasmine Ait Halibi - [@aithalibi](https://github.com/aithalibi)
   - Chaima Qchiine
   - Zakaria Ait Elhaj
 
-
-## Contributing 🤝
+## Contributing
 
 We welcome contributions! Please follow these steps:
 
@@ -701,7 +703,7 @@ We welcome contributions! Please follow these steps:
 7. Push to the branch
 8. Submit a pull request describing the expected behaviour
 
-## Acknowledgments 🙏
+## Acknowledgments
 
 - The authors of *Water-Balance, Machine-Learning and Hybrid Models for Short-Term Olive Irrigation Dose Recommendation: A Simulator-Based Comparison*, whose protocol the scientific engine implements
 - FAO Irrigation and Drainage Paper 56 (Penman-Monteith reference evapotranspiration)
