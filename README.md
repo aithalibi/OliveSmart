@@ -87,41 +87,10 @@ Versions and the role of each brick: [Detailed tech stack](#detailed-tech-stack)
 
 ## Software architecture
 
+![OliveSmart Docker architecture: client applications, API Gateway, five business services, Event Bus and PostgreSQL databases](docs/architecture-olivesmart.png)
+
 A single entry point, five business services, and three infrastructure bricks serving the client
 applications.
-
-```
-                        browser
-                           │
-                ┌──────────▼───────────┐
-                │   web (nginx)   3000 │   React PWA
-                └──────────┬───────────┘
-                           │ /api
-                ┌──────────▼───────────┐
-                │  api-gateway    8080 │   JWT RS256, routing, X-User-*
-                └──────────┬───────────┘
-                           │
-          ┌────────────────┼─────────────────┐
-          │                │                 │
-  ┌───────▼──────┐ ┌───────▼───────┐ ┌───────▼────────────┐
-  │ auth         │ │ farm          │ │ irrigation         │
-  │ 8082         │ │ 8083          │ │ 8089  (core)       │
-  │ authdb       │ │ farmdb        │ │ irrigdb            │
-  └──────────────┘ └───────┬───────┘ └───────┬────────────┘
-                           │                 │ HTTP /v1/predict
-                           │        ┌────────▼─────────────┐
-                           │        │ ml-inference  8097   │
-                           │        │ FastAPI + OLV-3      │
-                           │        └──────────────────────┘
-                           │                 │ AMQP (audit events)
-                           │        ┌────────▼─────────────┐
-                           │        │ rabbitmq      5672   │
-                           │        │ console      15672   │
-                           │        └──────────────────────┘
-                   ┌───────▼───────────────────────────────┐
-                   │ postgres : authdb · farmdb · irrigdb  │
-                   └───────────────────────────────────────┘
-```
 
 Field measurements (weather observations, humidity probes, forecasts) were **absorbed into
 `farm-service`**: they are the closest relative of the parcel and avoid two network hops on the
